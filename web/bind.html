@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>绑定账号</title>
+  <link rel="stylesheet" href="bind.css">
+</head>
+<body>
+  <div class="stage">
+    <img class="stage__bg" id="bg" alt="" draggable="false">
+
+    <section class="panel">
+      <h1 class="panel__title">绑定账号</h1>
+
+      <form class="bind-form" id="bindForm" novalidate>
+        <label class="panel__label" for="username">用户名</label>
+        <input class="panel__field" type="text" id="username" autocomplete="username" placeholder="用户名">
+        <label class="panel__label" for="password">密码</label>
+        <input class="panel__field" type="password" id="password" autocomplete="new-password" placeholder="密码">
+        <label class="panel__label" for="confirm">确认密码</label>
+        <input class="panel__field" type="password" id="confirm" autocomplete="new-password" placeholder="确认密码">
+        <button class="panel__submit" type="button" id="submitBtn">下一步</button>
+        <a class="panel__back" href="index.html" id="backLink">返回登录</a>
+      </form>
+
+      <div class="bind-join" id="stepJoin" hidden>
+        <p class="bind-join__hint">绑定需要在 QQ 群内完成</p>
+        <p class="bind-join__note">请先加入群聊，加入后点击「继续」</p>
+        <p class="bind-join__id">群号：—</p>
+        <button class="panel__submit" type="button" id="joinBtn">加入 QQ 群</button>
+        <button class="panel__ghost" type="button" id="joinedBtn">我已加入，继续</button>
+        <a class="panel__back" href="index.html" id="backLink3">返回登录</a>
+      </div>
+
+      <div class="bind-code" id="codeStep" hidden>
+        <p class="bind-code__label" id="codeLabel">验证码</p>
+        <div class="bind-code__value" id="codeValue"></div>
+        <p class="bind-code__hint" id="codeHint">在群内发送 /绑定 <span id="codeInline"></span></p>
+        <p class="bind-code__cmd" id="codeCmd">等待绑定…</p>
+        <a class="panel__back" href="index.html" id="backLink2">返回登录</a>
+      </div>
+    </section>
+
+    <div class="credit">背景图来源于网络，非商用，若侵权请联系腐竹删除</div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+  <script src="bind.js"></script>
+</body>
+</html>

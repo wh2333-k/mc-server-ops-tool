@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>网站设置 · 配置</title>
+  <link rel="stylesheet" href="/setting.css">
+</head>
+<body>
+  <img class="page-bg" id="bg" alt="" aria-hidden="true">
+
+  <div class="app" id="stepConfig">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand__mark">✿</span>
+        <span class="brand__text">
+          <strong>服务器小运营</strong>
+          <small>配置中心</small>
+        </span>
+      </div>
+
+      <nav class="nav">
+        <button class="tab nav__item is-active" type="button" data-tab="basic">
+          <span class="nav__icon">▦</span><span class="nav__label">基础设置</span>
+        </button>
+        <button class="tab nav__item" type="button" data-tab="admin">
+          <span class="nav__icon">◍</span><span class="nav__label">管理员账户</span>
+        </button>
+        <button class="tab nav__item" type="button" data-tab="bot">
+          <span class="nav__icon">◈</span><span class="nav__label">机器人设置</span>
+        </button>
+        <button class="tab nav__item" type="button" data-tab="plugin">
+          <span class="nav__icon">⚙</span><span class="nav__label">插件设置</span>
+        </button>
+      </nav>
+
+      <div class="sidebar__footer">
+        <a class="logout" id="logoutLink" href="#">退出登录</a>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <span class="topbar__menu" aria-hidden="true">☰</span>
+        <h1 class="topbar__title" id="pageTitle">基础设置</h1>
+      </header>
+
+      <div class="content">
+        <!-- 基础设置 -->
+        <section class="tab-panel card" id="tab-basic">
+          <h2 class="card__title">登录页</h2>
+          <div class="fields">
+            <div class="field"><label class="panel__label" for="loginTitle">标题文字</label><input class="panel__field" type="text" id="loginTitle"></div>
+            <div class="field"><label class="panel__label" for="loginBtnText">登录按钮文字</label><input class="panel__field" type="text" id="loginBtnText"></div>
+            <div class="field"><label class="panel__label" for="bindBtnText">绑定按钮文字</label><input class="panel__field" type="text" id="bindBtnText"></div>
+            <div class="field"><label class="panel__label" for="findLinkText">找回密码链接文字</label><input class="panel__field" type="text" id="findLinkText"></div>
+          </div>
+
+          <h2 class="card__title card__title--sep">绑定页</h2>
+          <div class="fields">
+            <div class="field"><label class="panel__label" for="groupHint">加群提示文字</label><input class="panel__field" type="text" id="groupHint"></div>
+            <div class="field"><label class="panel__label" for="groupID">QQ 群号</label><input class="panel__field" type="text" id="groupID"></div>
+            <div class="field"><label class="panel__label" for="groupURL">加群链接</label><input class="panel__field" type="text" id="groupURL"></div>
+            <div class="field"><label class="panel__label" for="bindTTL">验证码有效期（秒）</label><input class="panel__field" type="number" id="bindTTL" min="30" max="3600"></div>
+          </div>
+
+          <h2 class="card__title card__title--sep">找回密码</h2>
+          <div class="fields">
+            <div class="field field--check">
+              <span class="panel__label">启用找回密码功能</span>
+              <label class="check"><input type="checkbox" id="resetEnabled"><span>开启</span></label>
+            </div>
+            <div class="field"><label class="panel__label" for="resetTTL">审批时限（秒）</label><input class="panel__field" type="number" id="resetTTL" min="30" max="3600"></div>
+          </div>
+
+          <h2 class="card__title card__title--sep">背景图</h2>
+          <div class="fields">
+            <div class="field"><label class="panel__label" for="bgFile">上传背景图</label><input class="panel__field" type="file" id="bgFile" accept=".png,.jpg,.jpeg,.webp"></div>
+          </div>
+          <div class="actions actions--left">
+            <button class="btn btn--ghost" type="button" id="bgUploadBtn">上传并启用</button>
+            <span class="panel__label" id="bgStatus">未上传时使用默认纯色背景</span>
+          </div>
+
+          <div class="actions">
+            <button class="btn btn--primary" type="button" id="saveBtn">保存设置</button>
+            <button class="btn btn--ghost" type="button" id="testBtn">进入测试模式</button>
+          </div>
+        </section>
+
+        <!-- 管理员账户 -->
+        <section class="tab-panel card" id="tab-admin" hidden>
+          <h2 class="card__title">管理员账号</h2>
+          <div class="fields">
+            <div class="field"><label class="panel__label" for="currentPassword">当前密码</label><input class="panel__field" type="password" id="currentPassword" autocomplete="current-password" placeholder="验证当前密码"></div>
+            <div class="field"><label class="panel__label" for="newAccount">新账号</label><input class="panel__field" type="text" id="newAccount" autocomplete="username"></div>
+            <div class="field"><label class="panel__label" for="newPassword">新密码（可选）</label><input class="panel__field" type="password" id="newPassword" autocomplete="new-password" placeholder="留空表示不修改密码"></div>
+            <div class="field"><label class="panel__label" for="newConfirm">确认新密码</label><input class="panel__field" type="password" id="newConfirm" autocomplete="new-password" placeholder="再次输入新密码"></div>
+          </div>
+          <div class="actions">
+            <button class="btn btn--primary" type="button" id="adminSaveBtn">保存管理员账号</button>
+          </div>
+        </section>
+
+        <!-- 机器人设置 -->
+        <section class="tab-panel card" id="tab-bot" hidden>
+          <h2 class="card__title">QQ 机器人</h2>
+          <div class="fields">
+            <div class="field"><label class="panel__label" for="botAppid">AppID</label><input class="panel__field" type="text" id="botAppid" placeholder="QQ 开放平台 AppID"></div>
+            <div class="field"><label class="panel__label" for="botSecret">AppSecret</label><input class="panel__field" type="password" id="botSecret" placeholder="QQ 开放平台 AppSecret"></div>
+            <div class="field"><label class="panel__label" for="botSuperusers">管理员 openid</label><input class="panel__field" type="text" id="botSuperusers" placeholder="多个用逗号分隔，留空则首个私聊者自动成为管理员"></div>
+          </div>
+
+          <h2 class="card__title card__title--sep">Minecraft 插件</h2>
+          <div class="fields">
+            <div class="field"><label class="panel__label" for="sapDb">玩家ID库路径</label><input class="panel__field" type="text" id="sapDb" placeholder="...\ServerAuthPlatform\data.db（可留空）"></div>
+            <div class="field"><label class="panel__label" for="sapApiKey">插件 API Key</label><input class="panel__field" type="text" id="sapApiKey" placeholder="与插件配置里的 api-key 一致"></div>
+            <div class="field"><label class="panel__label" for="pluginDirCfg">插件目录</label><input class="panel__field" type="text" id="pluginDirCfg" placeholder="...\plugins\ServerAuthPlatform"></div>
+          </div>
+
+          <div class="actions">
+            <button class="btn btn--primary" type="button" id="botSaveBtn">保存机器人设置</button>
+          </div>
+        </section>
+
+        <!-- 插件设置 -->
+        <section class="tab-panel card" id="tab-plugin" hidden>
+          <h2 class="card__title">插件配置</h2>
+          <div class="fields">
+            <div class="field"><label class="panel__label" for="pluginDir">插件目录（可自己改）</label><input class="panel__field" type="text" id="pluginDir"></div>
+            <div class="field"><label class="panel__label" for="pluginFile">配置文件</label><select class="panel__field" id="pluginFile"></select></div>
+          </div>
+
+          <div class="actions actions--left">
+            <button class="btn btn--ghost" type="button" id="pluginLoadBtn">读取目录</button>
+          </div>
+
+          <div class="plugin-form" id="pluginForm"></div>
+          <textarea class="panel__field plugin-editor" id="pluginEditor" rows="14" spellcheck="false" placeholder="选择配置文件后在这里编辑" hidden></textarea>
+
+          <div class="actions">
+            <button class="btn btn--primary" type="button" id="pluginSaveBtn">保存文件</button>
+          </div>
+          <div class="plugin-hints" id="pluginHints"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/setting-config.js"></script>
+</body>
+</html>

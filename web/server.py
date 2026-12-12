@@ -1,0 +1,1112 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""登录页本地服务：静态网站 + 玩家ID / 登录 / 绑定接口。
+
+运行：python server.py
+环境变量：
+  SITE_HOST  监听地址，默认 0.0.0.0
+  SITE_PORT  监听端口，默认 8899
+  SAP_DB     ServerAuthPlatform 的 data.db（token -> 玩家ID）
+  BOT_DB     QQ 机器人的 data/mc_bot.db（密码哈希，credentials 表）
+"""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sqlite3
+import sys
+import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+ROOT = Path(__file__).resolve().parent
+SAP_DB = os.environ.get("SAP_DB", "")
+BOT_DB = os.environ.get(
+    "BOT_DB",
+    str(ROOT.parent / "bot" / "data" / "mc_bot.db"),
+)
+HOST = os.environ.get("SITE_HOST", "0.0.0.0")
+PORT = int(os.environ.get("SITE_PORT", "8080"))
+
+# 仅允许这些静态资源被公开访问（源码、脚本、数据库等一律拒绝）
+STATIC_EXTS = {
+    ".html", ".css", ".js",
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico",
+    ".woff", ".woff2", ".ttf",
+}
+
+BG_DIR = ROOT / "bj-yxy"
+BG_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def list_backgrounds():
+    """返回 bj-yxy 目录下的背景图 URL 列表。"""
+    if not BG_DIR.is_dir():
+        return []
+    return [
+        "/bj-yxy/" + path.name
+        for path in sorted(BG_DIR.iterdir())
+        if path.is_file() and path.suffix.lower() in BG_EXTS
+    ]
+
+
+PBKDF2_ITERATIONS = 210_000
+PASSWORD_SCHEME = "pbkdf2_sha256"
+MIN_PASSWORD = 6
+MAX_PASSWORD = 64
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
+    return "{}${}${}${}".format(
+        PASSWORD_SCHEME,
+        PBKDF2_ITERATIONS,
+        base64.b64encode(salt).decode("ascii"),
+        base64.b64encode(digest).decode("ascii"),
+    )
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        scheme, iterations, salt_b64, hash_b64 = stored.split("$")
+        if scheme != PASSWORD_SCHEME:
+            return False
+        salt = base64.b64decode(salt_b64)
+        expected = base64.b64decode(hash_b64)
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, int(iterations))
+        return hmac.compare_digest(digest, expected)
+    except Exception:
+        return False
+
+
+def _query_one(db_path, sql, args=()):
+    path = Path(db_path)
+    if not path.is_file():
+        print(f"[db] 数据库不存在: {path}", flush=True)
+        return None
+    uri = "file:" + path.as_posix() + "?mode=ro"
+    try:
+        con = sqlite3.connect(uri, uri=True, timeout=3)
+        try:
+            return con.execute(sql, args).fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        print(f"[db] 查询失败: {exc}", flush=True)
+        return None
+
+
+def _execute(db_path, sql, args) -> bool:
+    path = Path(db_path)
+    if not path.is_file():
+        print(f"[db] 数据库不存在: {path}", flush=True)
+        return False
+    try:
+        con = sqlite3.connect(str(path), timeout=3)
+        try:
+            with con:
+                con.execute(sql, args)
+        finally:
+            con.close()
+        return True
+    except sqlite3.Error as exc:
+        print(f"[db] 写入失败: {exc}", flush=True)
+        return False
+
+
+def lookup_username(token: str):
+    """按 token 查 ServerAuthPlatform 的 auth_remote_tokens.username。"""
+    if not token or len(token) > 64:
+        return None
+    row = _query_one(
+        SAP_DB, "SELECT username FROM auth_remote_tokens WHERE token = ?", (token,)
+    )
+    return row[0] if row else None
+
+
+def lookup_password_hash(mc_name: str):
+    row = _query_one(
+        BOT_DB, "SELECT password_hash FROM credentials WHERE mc_name = ?", (mc_name,)
+    )
+    return row[0] if row else None
+
+
+def save_password_hash(mc_name: str, password_hash: str) -> bool:
+    return _execute(
+        BOT_DB,
+        "INSERT INTO credentials(mc_name, password_hash, updated_at) VALUES(?, ?, ?) "
+        "ON CONFLICT(mc_name) DO UPDATE SET "
+        "password_hash=excluded.password_hash, updated_at=excluded.updated_at",
+        (mc_name, password_hash, int(time.time())),
+    )
+
+
+BIND_CODE_TTL = 300
+AUTH_TOKEN_TTL = 300
+TOKEN_ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+# 通用默认值；个性化配置放在 site_defaults.py（该文件不参与代码同步）
+TEST_USERNAME = "test"
+TEST_PASSWORD = "test1234"
+TEST_TOKEN_TTL = 300
+_test_tokens = {}  # token -> expires_at
+
+# 配置页（仅本地）
+SITE_CONFIG_DEFAULTS = {
+    "login_title": "登录服务器",
+    "login_btn": "登录",
+    "bind_btn": "绑定",
+    "find_link": "找回密码",
+    "bind_join_hint": "绑定需要在 QQ 群内完成",
+    "qq_group_id": "",
+    "qq_group_url": "",
+    "bind_code_ttl": "300",
+    "reset_enabled": "1",
+    "reset_ttl": "300",
+    # 机器人 / 插件相关（全部由配置页维护）
+    "bot_appid": "",
+    "bot_secret": "",
+    "bot_superusers": "",
+    "sap_db": "",
+    "sap_api_key": "",
+    "plugin_dir": "",
+}
+DEFAULT_ADMIN_ACCOUNT = "admin"
+ADMIN_SESSION_TTL = 7200
+_admin_sessions = {}
+SAP_API_KEY = os.environ.get("SAP_API_KEY", "")
+
+try:
+    import site_defaults as _local_defaults
+except ImportError:
+    _local_defaults = None
+if _local_defaults is not None:
+    SITE_CONFIG_DEFAULTS.update(getattr(_local_defaults, "SITE_CONFIG_DEFAULTS", {}))
+    TEST_USERNAME = getattr(_local_defaults, "TEST_USERNAME", TEST_USERNAME)
+    TEST_PASSWORD = getattr(_local_defaults, "TEST_PASSWORD", TEST_PASSWORD)
+    DEFAULT_ADMIN_ACCOUNT = getattr(_local_defaults, "DEFAULT_ADMIN_ACCOUNT", DEFAULT_ADMIN_ACCOUNT)
+    SAP_API_KEY = getattr(_local_defaults, "SAP_API_KEY", SAP_API_KEY)
+
+
+def generate_auth_token() -> str:
+    return "".join(secrets.choice(TOKEN_ALPHABET) for _ in range(32))
+
+
+def save_auth_token(token: str, username: str) -> bool:
+    now = int(time.time())
+    return _execute(
+        BOT_DB,
+        "INSERT INTO auth_tokens(token, username, confirmed, created_at, expires_at) "
+        "VALUES(?, ?, 0, ?, ?) "
+        "ON CONFLICT(token) DO UPDATE SET username=excluded.username, confirmed=0, "
+        "created_at=excluded.created_at, expires_at=excluded.expires_at",
+        (token, username, now, now + AUTH_TOKEN_TTL),
+    )
+
+
+def confirm_auth_token(token: str, username: str) -> bool:
+    now = int(time.time())
+    return _execute(
+        BOT_DB,
+        "INSERT INTO auth_tokens(token, username, confirmed, created_at, expires_at) "
+        "VALUES(?, ?, 1, ?, ?) "
+        "ON CONFLICT(token) DO UPDATE SET confirmed=1",
+        (token, username, now, now + AUTH_TOKEN_TTL),
+    )
+
+
+def lookup_auth_token(token: str):
+    return _query_one(
+        BOT_DB,
+        "SELECT username, confirmed, expires_at FROM auth_tokens WHERE token = ?",
+        (token,),
+    )
+
+
+RESET_TTL = 300
+
+
+def lookup_bind_openid(mc_name: str):
+    return _query_one(BOT_DB, "SELECT openid FROM binds WHERE mc_name = ?", (mc_name,))
+
+
+def reset_request_create(mc_name: str):
+    req_id = secrets.token_hex(4)
+    now = int(time.time())
+    _execute(
+        BOT_DB,
+        "UPDATE reset_requests SET status='superseded' "
+        "WHERE mc_name=? AND status='pending'",
+        (mc_name,),
+    )
+    ok = _execute(
+        BOT_DB,
+        "INSERT INTO reset_requests(id, mc_name, status, created_at, expires_at, notified) "
+        "VALUES(?, ?, 'pending', ?, ?, 0)",
+        (req_id, mc_name, now, now + RESET_TTL),
+    )
+    return req_id if ok else None
+
+
+def lookup_reset_request(req_id: str):
+    row = _query_one(BOT_DB, "SELECT * FROM reset_requests WHERE id = ?", (req_id,))
+    if row is None:
+        return None
+    return {
+        "id": row[0],
+        "mc_name": row[1],
+        "status": row[2],
+        "created_at": row[3],
+        "expires_at": row[4],
+        "notified": row[5],
+        "decided_at": row[6],
+        "used_at": row[7],
+    }
+
+
+def expire_reset_request(req_id: str) -> None:
+    _execute(
+        BOT_DB,
+        "UPDATE reset_requests SET status='expired' WHERE id=? AND status='pending'",
+        (req_id,),
+    )
+
+
+def mark_reset_used(req_id: str) -> bool:
+    return _execute(
+        BOT_DB,
+        "UPDATE reset_requests SET status='used', used_at=? WHERE id=? AND status='approved'",
+        (int(time.time()), req_id),
+    )
+
+
+def _query_all(db_path, sql, args=()):
+    try:
+        con = sqlite3.connect(db_path, timeout=3)
+        try:
+            return con.execute(sql, args).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return []
+
+
+def get_site_config():
+    config = dict(SITE_CONFIG_DEFAULTS)
+    for key, value in _query_all(BOT_DB, "SELECT key, value FROM config WHERE key LIKE 'site.%'"):
+        short = key[len("site."):]
+        if short in config:
+            config[short] = value
+    return config
+
+
+def apply_runtime_config():
+    """把配置页保存的机器人/插件配置应用到运行时变量。"""
+    global SAP_DB, SAP_API_KEY, PLUGIN_DEFAULT_DIR
+    try:
+        cfg = get_site_config()
+    except Exception:
+        return
+    if cfg.get("sap_db"):
+        SAP_DB = cfg["sap_db"]
+    if cfg.get("sap_api_key"):
+        SAP_API_KEY = cfg["sap_api_key"]
+    if cfg.get("plugin_dir"):
+        PLUGIN_DEFAULT_DIR = cfg["plugin_dir"]
+
+
+def get_admin_config():
+    account = _query_one(BOT_DB, "SELECT value FROM config WHERE key = 'site.admin_account'")
+    password_hash = _query_one(BOT_DB, "SELECT value FROM config WHERE key = 'site.admin_password_hash'")
+    return (account[0] if account else None, password_hash[0] if password_hash else None)
+
+
+def set_admin_config(account: str, password_hash: str):
+    _execute(BOT_DB, "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)", ("site.admin_account", account))
+    _execute(BOT_DB, "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)", ("site.admin_password_hash", password_hash))
+
+
+def save_site_config(config: dict):
+    for key, value in config.items():
+        if key in SITE_CONFIG_DEFAULTS:
+            _execute(BOT_DB, "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)", ("site." + key, str(value)))
+
+
+def create_admin_session() -> str:
+    token = secrets.token_urlsafe(24)
+    _admin_sessions[token] = time.time() + ADMIN_SESSION_TTL
+    return token
+
+
+def check_admin_session(token: str) -> bool:
+    expires = _admin_sessions.get(token)
+    if not expires or expires < time.time():
+        _admin_sessions.pop(token, None)
+        return False
+    return True
+
+
+PLUGIN_DEFAULT_DIR = os.environ.get("PLUGIN_DEFAULT_DIR", getattr(_local_defaults, "PLUGIN_DEFAULT_DIR", "") if _local_defaults is not None else "")
+PLUGIN_EDIT_EXTS = {".yml", ".yaml", ".conf", ".txt", ".properties", ".json", ".toml"}
+PLUGIN_MAX_BYTES = 512 * 1024
+
+
+def list_plugin_files(dir_path: str):
+    path = Path(dir_path)
+    if not path.is_dir():
+        return None
+    files = []
+    for item in sorted(path.iterdir()):
+        if item.is_file() and item.suffix.lower() in PLUGIN_EDIT_EXTS:
+            stat = item.stat()
+            files.append({
+                "name": item.name,
+                "size": stat.st_size,
+                "mtime": int(stat.st_mtime),
+            })
+    return {"dir": str(path), "files": files}
+
+
+def read_plugin_file(file_path: str):
+    path = Path(file_path)
+    if not path.is_file():
+        return None, "文件不存在"
+    if path.suffix.lower() not in PLUGIN_EDIT_EXTS:
+        return None, "不支持的文件类型"
+    if path.stat().st_size > PLUGIN_MAX_BYTES:
+        return None, "文件过大（超过 512KB）"
+    raw = path.read_bytes()
+    for encoding in ("utf-8", "gbk"):
+        try:
+            return raw.decode(encoding), None
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace"), None
+
+
+def write_plugin_file(file_path: str, content: str):
+    path = Path(file_path)
+    if not path.is_file():
+        return None, "文件不存在"
+    if path.suffix.lower() not in PLUGIN_EDIT_EXTS:
+        return None, "不支持的文件类型"
+    encoded = content.encode("utf-8")
+    if len(encoded) > PLUGIN_MAX_BYTES:
+        return None, "内容过大（超过 512KB）"
+    backup = path.with_name(path.name + ".bak-" + time.strftime("%Y%m%d%H%M%S"))
+    backup.write_bytes(path.read_bytes())
+    path.write_bytes(encoded)
+    return str(backup), None
+
+
+def generate_bind_code() -> str:
+    return "{:06d}".format(secrets.randbelow(1_000_000))
+
+
+def save_bind_code(code: str, mc_name: str) -> bool:
+    now = int(time.time())
+    _execute(BOT_DB, "DELETE FROM bind_codes WHERE mc_name=?", (mc_name,))
+    return _execute(
+        BOT_DB,
+        "INSERT INTO bind_codes(code, mc_name, created_at, expires_at) VALUES(?, ?, ?, ?)",
+        (code, mc_name, now, now + BIND_CODE_TTL),
+    )
+
+
+def lookup_bind_code(code: str):
+    return _query_one(
+        BOT_DB,
+        "SELECT mc_name, expires_at, used_at FROM bind_codes WHERE code = ?",
+        (code,),
+    )
+
+
+def ensure_tables() -> None:
+    """确保 BOT_DB 里有网站需要的表（机器人未启动时也能用）。"""
+    path = Path(BOT_DB)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return
+    try:
+        con = sqlite3.connect(str(path), timeout=3)
+        try:
+            with con:
+                con.execute(
+                    "CREATE TABLE IF NOT EXISTS config ("
+                    "key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+                )
+                con.execute(
+                    "CREATE TABLE IF NOT EXISTS credentials ("
+                    "mc_name TEXT PRIMARY KEY, password_hash TEXT NOT NULL, "
+                    "updated_at INTEGER NOT NULL)"
+                )
+                con.execute(
+                    "CREATE TABLE IF NOT EXISTS bind_codes ("
+                    "code TEXT PRIMARY KEY, mc_name TEXT NOT NULL, "
+                    "created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, "
+                    "used_at INTEGER)"
+                )
+                con.execute(
+                    "CREATE TABLE IF NOT EXISTS auth_tokens ("
+                    "token TEXT PRIMARY KEY, username TEXT NOT NULL, "
+                    "confirmed INTEGER NOT NULL DEFAULT 0, "
+                    "created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)"
+                )
+                con.execute(
+                    "CREATE TABLE IF NOT EXISTS reset_requests ("
+                    "id TEXT PRIMARY KEY, mc_name TEXT NOT NULL, "
+                    "status TEXT NOT NULL DEFAULT 'pending', "
+                    "created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, "
+                    "notified INTEGER NOT NULL DEFAULT 0, "
+                    "decided_at INTEGER, used_at INTEGER)"
+                )
+                cols = [row[1] for row in con.execute("PRAGMA table_info(bind_codes)")]
+                if "used_at" not in cols:
+                    con.execute("ALTER TABLE bind_codes ADD COLUMN used_at INTEGER")
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        print(f"[db] 建表失败: {exc}", flush=True)
+
+
+class SiteHandler(SimpleHTTPRequestHandler):
+
+    def end_headers(self):
+        # 所有响应禁止缓存，避免更新后浏览器仍用旧页面/脚本
+        self.send_header("Cache-Control", "no-store, max-age=0")
+        super().end_headers()
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(ROOT), **kwargs)
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        if parsed.path == "/setting":
+            if not self.is_local_request():
+                return self.send_json(403, {"success": False, "message": "配置页仅限本地访问"})
+            self.path = "/setting.html"
+            parsed = urlparse(self.path)
+        # 兼容旧版本跳转：/setting/index.html -> /login
+        if parsed.path == "/setting/index.html":
+            query = parsed.query
+            target = "/login" + (("?" + query) if query else "")
+            self.send_response(302)
+            self.send_header("Location", target)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        if parsed.path == "/setting/config":
+            if not self.is_local_request():
+                return self.send_json(403, {"success": False, "message": "配置页仅限本地访问"})
+            self.path = "/setting-config.html"
+            parsed = urlparse(self.path)
+        if parsed.path == "/api/setting/status":
+            self.handle_setting_status()
+            return
+        if parsed.path == "/api/setting/config":
+            self.handle_setting_config_get()
+            return
+        if parsed.path == "/api/setting/plugin/default":
+            self.handle_plugin_default()
+            return
+        if parsed.path == "/api/setting/plugin/list":
+            self.handle_plugin_list(parsed.query)
+            return
+        if parsed.path == "/api/setting/plugin/file":
+            self.handle_plugin_file_get(parsed.query)
+            return
+        if parsed.path == "/api/config":
+            self.handle_public_config()
+            return
+        if parsed.path == "/api/backgrounds":
+            self.send_json(200, {"success": True, "images": list_backgrounds()})
+            return
+        if parsed.path == "/api/player":
+            self.handle_player(parsed.query)
+            return
+        if parsed.path == "/api/bind-status":
+            self.handle_bind_status(parsed.query)
+            return
+        if parsed.path == "/api/reset/status":
+            self.handle_reset_status(parsed.query)
+            return
+        if parsed.path == "/auth/ping":
+            self.send_json(200, {"success": True})
+            return
+        if parsed.path.startswith("/auth/status/"):
+            self.handle_auth_status(parsed.path)
+            return
+        if parsed.path in ("/", "/login"):
+            self.path = "/index.html"
+            parsed = urlparse(self.path)
+        ext = os.path.splitext(parsed.path)[1].lower()
+        if ext not in STATIC_EXTS:
+            return self.send_error(404)
+        super().do_GET()
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        if parsed.path == "/auth/request":
+            self.handle_auth_request()
+            return
+        if parsed.path == "/api/setting/init":
+            self.handle_setting_init()
+            return
+        if parsed.path == "/api/setting/login":
+            self.handle_setting_login()
+            return
+        if parsed.path == "/api/setting/config":
+            self.handle_setting_config_save()
+            return
+        if parsed.path == "/api/setting/test-mode":
+            self.handle_setting_test_mode()
+            return
+        if parsed.path == "/api/setting/background":
+            self.handle_upload_background()
+            return
+        if parsed.path == "/api/setting/admin":
+            self.handle_setting_admin_update()
+            return
+        if parsed.path == "/api/setting/plugin/file":
+            self.handle_plugin_file_save()
+            return
+        if parsed.path == "/api/reset/request":
+            self.handle_reset_request()
+            return
+        if parsed.path == "/api/reset/confirm":
+            self.handle_reset_confirm()
+            return
+        if parsed.path in ("/api/login", "/api/bind", "/api/bind-code"):
+            self.handle_auth(parsed.path)
+            return
+        self.send_json(404, {"success": False, "message": "接口不存在"})
+
+    def read_json(self):
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0 or length > 65536:
+                return None
+            return json.loads(self.rfile.read(length).decode("utf-8"))
+        except Exception:
+            return None
+
+    def handle_player(self, query):
+        token = (parse_qs(query).get("token") or [""])[0].strip()
+        if self.is_test_token(token):
+            return self.send_json(
+                200, {"success": True, "username": TEST_USERNAME, "test": True}
+            )
+        username = lookup_username(token)
+        if username:
+            self.send_json(200, {"success": True, "username": username})
+        else:
+            self.send_json(404, {"success": False, "message": "玩家信息不存在或令牌无效"})
+
+    def handle_bind_status(self, query):
+        params = parse_qs(query)
+        code = (params.get("code") or [""])[0].strip()
+        token = (params.get("token") or [""])[0].strip()
+
+        if not re.fullmatch(r"\d{6}", code) or not token:
+            return self.send_json(400, {"success": False, "message": "参数错误"})
+
+        if self.is_test_token(token):
+            return self.send_json(
+                200,
+                {"success": True, "bound": True, "username": TEST_USERNAME, "test": True},
+            )
+
+        username = lookup_username(token)
+        if not username:
+            return self.send_json(401, {"success": False, "message": "令牌无效或已过期"})
+
+        row = lookup_bind_code(code)
+        if row is None:
+            return self.send_json(200, {"success": True, "bound": False, "expired": True})
+
+        mc_name, expires_at, used_at = row[0], int(row[1]), row[2]
+        if mc_name.lower() != username.lower():
+            return self.send_json(403, {"success": False, "message": "验证码与当前用户不匹配"})
+        if used_at is not None:
+            return self.send_json(200, {"success": True, "bound": True, "username": mc_name})
+        if expires_at < int(time.time()):
+            return self.send_json(200, {"success": True, "bound": False, "expired": True})
+        return self.send_json(200, {"success": True, "bound": False, "expired": False})
+
+    def is_local_request(self):
+        """仅本地访问（Host 为 127.* 或 localhost）允许测试模式。"""
+        host = (self.headers.get("Host") or "").lower()
+        return host.startswith(("127.", "localhost", "[::1]"))
+
+    def is_test_token(self, token):
+        expires = _test_tokens.get(token)
+        if not expires or expires < time.time():
+            _test_tokens.pop(token, None)
+            return False
+        return self.is_local_request()
+
+    def check_api_key(self):
+        auth = self.headers.get("Authorization", "")
+        return auth == "Bearer " + SAP_API_KEY
+
+    def handle_auth_request(self):
+        if not self.check_api_key():
+            return self.send_json(401, {"success": False, "message": "unauthorized"})
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "bad request"})
+        username = str(body.get("username") or "").strip()
+        if not username:
+            return self.send_json(400, {"success": False, "message": "missing username"})
+        token = generate_auth_token()
+        if not save_auth_token(token, username):
+            return self.send_json(500, {"success": False, "message": "token save failed"})
+        print(f"[auth] 生成令牌 {token[:8]}... 玩家: {username}", flush=True)
+        return self.send_json(200, {"success": True, "token": token})
+
+    def handle_auth_status(self, path):
+        if not self.check_api_key():
+            return self.send_json(401, {"confirmed": False})
+        token = unquote(path[len("/auth/status/"):]).strip()
+        row = lookup_auth_token(token) if token else None
+        confirmed = bool(row and int(row[1]) == 1 and int(row[2]) >= int(time.time()))
+        return self.send_json(200, {"confirmed": confirmed})
+
+    def handle_reset_request(self):
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        token = str(body.get("token") or "").strip()
+        username = str(body.get("username") or "").strip()
+        if not token or not username:
+            return self.send_json(400, {"success": False, "message": "缺少参数"})
+
+        if self.is_test_token(token):
+            return self.send_json(
+                200,
+                {"success": True, "request_id": "TESTRESET", "expires_in": RESET_TTL, "test": True},
+            )
+
+        bound = lookup_username(token)
+        if not bound:
+            return self.send_json(401, {"success": False, "message": "令牌无效或已过期"})
+        if bound.lower() != username.lower():
+            return self.send_json(403, {"success": False, "message": "令牌与用户名不匹配"})
+        if lookup_bind_openid(bound) is None:
+            return self.send_json(400, {"success": False, "message": "该账号未绑定QQ，无法找回密码"})
+
+        req_id = reset_request_create(bound)
+        if not req_id:
+            return self.send_json(500, {"success": False, "message": "申请创建失败，请稍后再试"})
+        print(f"[重置] 创建申请 {req_id} 账号: {bound}", flush=True)
+        return self.send_json(
+            200,
+            {"success": True, "request_id": req_id, "expires_in": RESET_TTL},
+        )
+
+    def handle_reset_status(self, query):
+        params = parse_qs(query)
+        req_id = (params.get("id") or [""])[0].strip()
+        token = (params.get("token") or [""])[0].strip()
+        if not req_id or not token:
+            return self.send_json(400, {"success": False, "message": "参数错误"})
+
+        if self.is_test_token(token):
+            return self.send_json(
+                200,
+                {"success": True, "status": "approved", "expires_in": RESET_TTL, "test": True},
+            )
+
+        username = lookup_username(token)
+        if not username:
+            return self.send_json(401, {"success": False, "message": "令牌无效或已过期"})
+
+        row = lookup_reset_request(req_id)
+        if row is None:
+            return self.send_json(404, {"success": False, "message": "申请不存在"})
+        if row["mc_name"].lower() != username.lower():
+            return self.send_json(403, {"success": False, "message": "申请与当前用户不匹配"})
+
+        status = row["status"]
+        remain = max(0, int(row["expires_at"]) - int(time.time()))
+        if status == "pending" and remain <= 0:
+            expire_reset_request(req_id)
+            status = "expired"
+        return self.send_json(
+            200, {"success": True, "status": status, "expires_in": remain}
+        )
+
+    def handle_reset_confirm(self):
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        req_id = str(body.get("id") or "").strip()
+        token = str(body.get("token") or "").strip()
+        username = str(body.get("username") or "").strip()
+        password = str(body.get("password") or "")
+        if not req_id or not token or not username:
+            return self.send_json(400, {"success": False, "message": "缺少参数"})
+
+        if self.is_test_token(token):
+            return self.send_json(
+                200, {"success": True, "message": "测试模式：密码已重置（不会写入正式库）"}
+            )
+
+        bound = lookup_username(token)
+        if not bound:
+            return self.send_json(401, {"success": False, "message": "令牌无效或已过期"})
+        if bound.lower() != username.lower():
+            return self.send_json(403, {"success": False, "message": "令牌与用户名不匹配"})
+
+        row = lookup_reset_request(req_id)
+        if row is None:
+            return self.send_json(404, {"success": False, "message": "申请不存在"})
+        if row["mc_name"].lower() != bound.lower():
+            return self.send_json(403, {"success": False, "message": "申请与当前用户不匹配"})
+        if row["status"] != "approved":
+            return self.send_json(400, {"success": False, "message": "审批未通过或申请已失效"})
+        if int(row["expires_at"]) < int(time.time()):
+            expire_reset_request(req_id)
+            return self.send_json(400, {"success": False, "message": "申请已过期，请重新申请"})
+        if not (MIN_PASSWORD <= len(password) <= MAX_PASSWORD):
+            return self.send_json(
+                400,
+                {"success": False, "message": f"密码长度需在 {MIN_PASSWORD}-{MAX_PASSWORD} 位之间"},
+            )
+        if not save_password_hash(row["mc_name"], hash_password(password)):
+            return self.send_json(500, {"success": False, "message": "密码保存失败，请稍后再试"})
+        mark_reset_used(req_id)
+        print(f"[重置] 密码已重置 账号: {row['mc_name']}", flush=True)
+        return self.send_json(200, {"success": True, "message": "密码已重置，请返回登录页"})
+
+    # ===== 配置页接口（仅本地） =====
+    def _setting_guard(self):
+        if not self.is_local_request():
+            self.send_json(403, {"success": False, "message": "仅限本地访问"})
+            return False
+        return True
+
+    def _admin_guard(self):
+        if not self._setting_guard():
+            return False
+        token = self.headers.get("X-Admin-Token", "")
+        if not check_admin_session(token):
+            self.send_json(401, {"success": False, "message": "未登录或会话已过期"})
+            return False
+        return True
+
+    def handle_setting_status(self):
+        if not self._setting_guard():
+            return
+        account, password_hash = get_admin_config()
+        return self.send_json(200, {
+            "success": True,
+            "initialized": bool(password_hash),
+            "account": account or DEFAULT_ADMIN_ACCOUNT,
+        })
+
+    def handle_setting_init(self):
+        if not self._setting_guard():
+            return
+        account, password_hash = get_admin_config()
+        if password_hash:
+            return self.send_json(400, {"success": False, "message": "管理密码已设置，请直接登录"})
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        account = str(body.get("account") or "").strip() or DEFAULT_ADMIN_ACCOUNT
+        if not re.fullmatch(r"[A-Za-z0-9_]{2,32}", account):
+            return self.send_json(400, {"success": False, "message": "账号只能包含字母、数字、下划线（2-32 位）"})
+        password = str(body.get("password") or "")
+        confirm = str(body.get("confirm") or "")
+        if password != confirm:
+            return self.send_json(400, {"success": False, "message": "两次输入的密码不一致"})
+        if not (MIN_PASSWORD <= len(password) <= MAX_PASSWORD):
+            return self.send_json(400, {"success": False, "message": f"密码长度需在 {MIN_PASSWORD}-{MAX_PASSWORD} 位之间"})
+        set_admin_config(account, hash_password(password))
+        return self.send_json(200, {"success": True, "token": create_admin_session()})
+
+    def handle_setting_login(self):
+        if not self._setting_guard():
+            return
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        account = str(body.get("account") or "").strip()
+        password = str(body.get("password") or "")
+        stored_account, password_hash = get_admin_config()
+        if not password_hash:
+            return self.send_json(400, {"success": False, "message": "请先设置管理密码"})
+        if account != stored_account or not verify_password(password, password_hash):
+            return self.send_json(401, {"success": False, "message": "账号或密码错误"})
+        return self.send_json(200, {"success": True, "token": create_admin_session()})
+
+    def handle_setting_config_get(self):
+        if not self._admin_guard():
+            return
+        return self.send_json(200, {"success": True, "config": get_site_config()})
+
+    def handle_setting_config_save(self):
+        if not self._admin_guard():
+            return
+        body = self.read_json()
+        if not isinstance(body, dict) or not isinstance(body.get("config"), dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        cleaned = {}
+        for key, value in body["config"].items():
+            if key not in SITE_CONFIG_DEFAULTS:
+                continue
+            value = str(value).strip()
+            if len(value) > 300:
+                return self.send_json(400, {"success": False, "message": f"{key} 内容过长"})
+            if key in ("bind_code_ttl", "reset_ttl"):
+                try:
+                    number = int(value)
+                except ValueError:
+                    return self.send_json(400, {"success": False, "message": f"{key} 必须是整数"})
+                if not (30 <= number <= 3600):
+                    return self.send_json(400, {"success": False, "message": f"{key} 需在 30-3600 秒之间"})
+                value = str(number)
+            if key == "reset_enabled":
+                value = "1" if value in ("1", "true", "on", "yes") else "0"
+            cleaned[key] = value
+        save_site_config(cleaned)
+        apply_runtime_config()
+        return self.send_json(200, {"success": True, "config": get_site_config()})
+
+    def handle_upload_background(self):
+        if not self._admin_guard():
+            return
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        name = str(body.get("name") or "").strip()
+        data = str(body.get("data") or "")
+        if not name or not data:
+            return self.send_json(400, {"success": False, "message": "缺少图片数据"})
+        ext = Path(name).suffix.lower()
+        if ext not in BG_EXTS:
+            return self.send_json(400, {"success": False, "message": "只支持 png / jpg / jpeg / webp"})
+        try:
+            raw = base64.b64decode(data.split(",", 1)[-1])
+        except Exception:
+            return self.send_json(400, {"success": False, "message": "图片格式错误"})
+        if len(raw) > 8 * 1024 * 1024:
+            return self.send_json(400, {"success": False, "message": "图片不能超过 8 MB"})
+        try:
+            BG_DIR.mkdir(parents=True, exist_ok=True)
+            filename = "bg_" + secrets.token_hex(4) + ext
+            (BG_DIR / filename).write_bytes(raw)
+        except OSError:
+            return self.send_json(500, {"success": False, "message": "保存失败"})
+        return self.send_json(200, {"success": True, "file": filename, "images": list_backgrounds()})
+
+    def handle_setting_test_mode(self):
+        if not self._admin_guard():
+            return
+        token = secrets.token_urlsafe(24)
+        _test_tokens[token] = time.time() + TEST_TOKEN_TTL
+        return self.send_json(
+            200,
+            {"success": True, "token": token, "expires_in": TEST_TOKEN_TTL},
+        )
+
+    def handle_setting_admin_update(self):
+        if not self._admin_guard():
+            return
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        current = str(body.get("current_password") or "")
+        new_account = str(body.get("new_account") or "").strip()
+        new_password = str(body.get("new_password") or "")
+        confirm = str(body.get("confirm") or "")
+        stored_account, password_hash = get_admin_config()
+        if not stored_account or not password_hash:
+            return self.send_json(400, {"success": False, "message": "管理员账号未初始化"})
+        if not verify_password(current, password_hash):
+            return self.send_json(401, {"success": False, "message": "当前密码错误"})
+        if not new_account:
+            return self.send_json(400, {"success": False, "message": "新账号不能为空"})
+        if not re.fullmatch(r"[A-Za-z0-9_]{2,32}", new_account):
+            return self.send_json(400, {"success": False, "message": "账号只能包含字母、数字、下划线（2-32 位）"})
+        if new_password:
+            if new_password != confirm:
+                return self.send_json(400, {"success": False, "message": "两次输入的新密码不一致"})
+            if not (MIN_PASSWORD <= len(new_password) <= MAX_PASSWORD):
+                return self.send_json(400, {"success": False, "message": f"密码长度需在 {MIN_PASSWORD}-{MAX_PASSWORD} 位之间"})
+            set_admin_config(new_account, hash_password(new_password))
+        else:
+            _execute(BOT_DB, "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)", ("site.admin_account", new_account))
+        _admin_sessions.clear()
+        token = create_admin_session()
+        return self.send_json(200, {"success": True, "token": token, "account": new_account})
+
+    def handle_plugin_default(self):
+        if not self._setting_guard():
+            return
+        return self.send_json(200, {"success": True, "dir": PLUGIN_DEFAULT_DIR})
+
+    def handle_plugin_list(self, query):
+        if not self._admin_guard():
+            return
+        params = parse_qs(query)
+        dir_path = (params.get("dir") or [""])[0].strip() or PLUGIN_DEFAULT_DIR
+        result = list_plugin_files(dir_path)
+        if result is None:
+            return self.send_json(404, {"success": False, "message": "目录不存在或不可读"})
+        return self.send_json(200, {"success": True, "dir": result["dir"], "files": result["files"]})
+
+    def handle_plugin_file_get(self, query):
+        if not self._admin_guard():
+            return
+        params = parse_qs(query)
+        file_path = (params.get("path") or [""])[0].strip()
+        if not file_path:
+            return self.send_json(400, {"success": False, "message": "缺少文件路径"})
+        content, error = read_plugin_file(file_path)
+        if error:
+            return self.send_json(400, {"success": False, "message": error})
+        return self.send_json(200, {"success": True, "path": file_path, "content": content})
+
+    def handle_plugin_file_save(self):
+        if not self._admin_guard():
+            return
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        file_path = str(body.get("path") or "").strip()
+        content = str(body.get("content") or "")
+        if not file_path:
+            return self.send_json(400, {"success": False, "message": "缺少文件路径"})
+        backup, error = write_plugin_file(file_path, content)
+        if error:
+            return self.send_json(400, {"success": False, "message": error})
+        return self.send_json(200, {"success": True, "backup": backup})
+
+    def handle_public_config(self):
+        config = get_site_config()
+        public = {
+            "login_title": config["login_title"],
+            "login_btn": config["login_btn"],
+            "bind_btn": config["bind_btn"],
+            "find_link": config["find_link"],
+            "bind_join_hint": config["bind_join_hint"],
+            "qq_group_id": config["qq_group_id"],
+            "qq_group_url": config["qq_group_url"],
+            "reset_enabled": config["reset_enabled"],
+        }
+        return self.send_json(200, {"success": True, "config": public})
+
+    def handle_auth(self, path):
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+
+        token = str(body.get("token") or "").strip()
+        username = str(body.get("username") or "").strip()
+        password = str(body.get("password") or "")
+
+        if path == "/api/login" and body.get("test") and self.is_local_request():
+            if username == TEST_USERNAME and password == TEST_PASSWORD:
+                token = secrets.token_urlsafe(24)
+                _test_tokens[token] = time.time() + TEST_TOKEN_TTL
+                return self.send_json(
+                    200, {"success": True, "test": True, "token": token}
+                )
+            return self.send_json(401, {"success": False, "message": "测试账号或密码错误"})
+
+        if not token:
+            return self.send_json(400, {"success": False, "message": "缺少登录令牌，请通过游戏内链接打开"})
+        if not username:
+            return self.send_json(400, {"success": False, "message": "缺少用户名"})
+
+        if self.is_test_token(token):
+            bound = TEST_USERNAME
+        else:
+            bound = lookup_username(token)
+            if not bound:
+                return self.send_json(401, {"success": False, "message": "令牌无效或已过期"})
+            if bound.lower() != username.lower():
+                return self.send_json(403, {"success": False, "message": "令牌与用户名不匹配"})
+
+        if path == "/api/bind-code":
+            if self.is_test_token(token):
+                return self.send_json(
+                    200,
+                    {"success": True, "code": "123456", "expires_in": BIND_CODE_TTL, "test": True},
+                )
+            code = generate_bind_code()
+            if save_bind_code(code, bound):
+                return self.send_json(
+                    200,
+                    {"success": True, "code": code, "expires_in": BIND_CODE_TTL},
+                )
+            return self.send_json(500, {"success": False, "message": "验证码生成失败，请稍后再试"})
+
+        if path == "/api/bind":
+            if self.is_test_token(token):
+                return self.send_json(
+                    200, {"success": True, "message": "测试模式：密码已保存（不会写入正式库）"}
+                )
+            if not (MIN_PASSWORD <= len(password) <= MAX_PASSWORD):
+                return self.send_json(
+                    400,
+                    {"success": False, "message": f"密码长度需在 {MIN_PASSWORD}-{MAX_PASSWORD} 位之间"},
+                )
+            if save_password_hash(bound, hash_password(password)):
+                return self.send_json(200, {"success": True, "message": "密码已保存，可以用它登录了"})
+            return self.send_json(500, {"success": False, "message": "密码保存失败，请稍后再试"})
+
+        if self.is_test_token(token):
+            return self.send_json(200, {"success": True, "test": True})
+
+        stored = lookup_password_hash(bound)
+        if not stored:
+            return self.send_json(404, {"success": False, "message": "该账号还没设置密码，请先点「绑定」设置"})
+        if verify_password(password, stored):
+            confirm_auth_token(token, bound)
+            print(f"[auth] 登录成功，已确认令牌 {token[:8]}... 玩家: {bound}", flush=True)
+            return self.send_json(200, {"success": True})
+        return self.send_json(401, {"success": False, "message": "账号或密码错误"})
+
+    def send_json(self, status, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, fmt, *args):
+        sys.stdout.write(f"[http] {self.address_string()} - {fmt % args}\n")
+        sys.stdout.flush()
+
+
+def main():
+    ensure_tables()
+    apply_runtime_config()
+    server = ThreadingHTTPServer((HOST, PORT), SiteHandler)
+    print(f"[site] 打开: http://127.0.0.1:{PORT}/login?token=<令牌>")
+    print(f"[site] 配置页: http://127.0.0.2:{PORT}/setting （仅本地）")
+    print(f"[site] 玩家ID库: {'OK' if Path(SAP_DB).is_file() else '未找到'}")
+    print(f"[site] 密码库:   {'OK' if Path(BOT_DB).is_file() else '未找到'}")
+    if not Path(SAP_DB).is_file():
+        print("[site] 警告: 玩家ID库不可用，玩家ID/令牌校验会失败", flush=True)
+    if not Path(BOT_DB).is_file():
+        print("[site] 警告: 密码库不可用，登录/绑定会失败", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[site] 已停止", flush=True)
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

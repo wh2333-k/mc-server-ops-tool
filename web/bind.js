@@ -1,0 +1,265 @@
+// 绑定页交互：设置密码 -> 生成验证码 -> 群内 /绑定 -> 轮询绑定结果
+(() => {
+  const bindForm = document.getElementById('bindForm');
+  const codeStep = document.getElementById('codeStep');
+  const codeValue = document.getElementById('codeValue');
+  const codeInline = document.getElementById('codeInline');
+  const codeHint = document.getElementById('codeHint');
+  const codeCmd = document.getElementById('codeCmd');
+  const codeNote = document.getElementById('codeNote');
+  const username = document.getElementById('username');
+  const password = document.getElementById('password');
+  const confirm = document.getElementById('confirm');
+  const submitBtn = document.getElementById('submitBtn');
+  const backLink = document.getElementById('backLink');
+  const backLink2 = document.getElementById('backLink2');
+  const stepJoin = document.getElementById('stepJoin');
+  const joinBtn = document.getElementById('joinBtn');
+  const joinedBtn = document.getElementById('joinedBtn');
+  const toast = document.getElementById('toast');
+  const bg = document.getElementById('bg');
+  let toastTimer = 0;
+  let pollTimer = null;
+  let pendingCode = '';
+
+  const token =
+    (new URLSearchParams(window.location.search).get('token') || '').trim() ||
+    (sessionStorage.getItem('testMode') ? sessionStorage.getItem('testToken') || '' : '');
+  const backUrl = 'index.html' + (token ? '?token=' + encodeURIComponent(token) : '');
+
+  function showToast(message, duration = 2200) {
+    toast.textContent = message;
+    toast.classList.add('is-visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('is-visible'), duration);
+  }
+
+  async function postJson(url, payload) {
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      let data = null;
+      try {
+        data = await resp.json();
+      } catch (error) {
+        data = null;
+      }
+      return { ok: resp.ok, data: data };
+    } catch (error) {
+      return { ok: false, data: { message: '无法连接服务器' } };
+    }
+  }
+
+  // 从 bj-yxy 目录随机选一张背景
+  async function loadRandomBackground() {
+    try {
+      const resp = await fetch('/api/backgrounds', { cache: 'no-store' });
+      const data = await resp.json();
+      const list = (data && data.images) || [];
+      if (list.length) {
+        bg.src = list[Math.floor(Math.random() * list.length)];
+        document.getElementById('credit').hidden = false;
+      }
+    } catch (error) {
+      // 保持默认底色
+    }
+  }
+
+  async function applyConfig() {
+    try {
+      const resp = await fetch('/api/config', { cache: 'no-store' });
+      const data = await resp.json();
+      const cfg = (data && data.config) || {};
+      if (cfg.qq_group_url) {
+        QQ_GROUP_URL = cfg.qq_group_url;
+      }
+      if (cfg.qq_group_id) {
+        QQ_GROUP_ID = cfg.qq_group_id;
+        const idEl = document.querySelector('.bind-join__id');
+        if (idEl) {
+          idEl.textContent = '群号：' + cfg.qq_group_id;
+        }
+      }
+      if (cfg.bind_join_hint) {
+        const hint = document.querySelector('.bind-join__hint');
+        if (hint) {
+          hint.textContent = cfg.bind_join_hint;
+        }
+      }
+    } catch (error) {
+      // 保持默认
+    }
+  }
+
+  async function loadPlayerId() {
+    if (!token) {
+      return;
+    }
+    try {
+      const resp = await fetch('/api/player?token=' + encodeURIComponent(token), {
+        cache: 'no-store',
+      });
+      const data = await resp.json();
+      if (data && data.success && data.username) {
+        username.value = data.username;
+      } else {
+        showToast('未找到该令牌对应的玩家');
+      }
+    } catch (error) {
+      showToast('无法读取玩家信息');
+    }
+  }
+
+  function stopPolling() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function showBoundSuccess() {
+    codeStep.classList.add('is-done');
+    document.getElementById('codeLabel').hidden = true;
+    codeValue.textContent = '绑定成功';
+    codeHint.textContent = '5 秒后返回登录页…';
+    codeCmd.hidden = true;
+    backLink2.hidden = true;
+    showToast('QQ 已绑定成功', 5200);
+    setTimeout(() => {
+      window.location.href = backUrl;
+    }, 5000);
+  }
+
+  function startPolling(code) {
+    stopPolling();
+    const startedAt = Date.now();
+    pollTimer = setInterval(async () => {
+      // 兜底：超过 5 分钟不再轮询
+      if (Date.now() - startedAt > 300000) {
+        stopPolling();
+        showToast('验证码已过期，请重新获取');
+        return;
+      }
+      try {
+        const resp = await fetch(
+          '/api/bind-status?code=' + encodeURIComponent(code) +
+            '&token=' + encodeURIComponent(token),
+          { cache: 'no-store' }
+        );
+        const data = await resp.json();
+        if (data && data.bound) {
+          stopPolling();
+          showBoundSuccess();
+        } else if (data && data.expired) {
+          stopPolling();
+          showToast('验证码已过期，请重新获取');
+        }
+      } catch (error) {
+        // 网络波动，继续轮询
+      }
+    }, 2000);
+  }
+
+  // 加群链接（双端通用：手机/电脑浏览器都能打开加群页）
+  let QQ_GROUP_ID = '';
+  let QQ_GROUP_URL = '';
+
+  function showJoin(code) {
+    pendingCode = code;
+    bindForm.hidden = true;
+    codeStep.hidden = true;
+    stepJoin.hidden = false;
+  }
+
+  function showCode(code) {
+    codeValue.textContent = code;
+    codeInline.textContent = code;
+    bindForm.hidden = true;
+    codeStep.hidden = false;
+    startPolling(code);
+  }
+
+  async function submit() {
+    if (!token) {
+      showToast('请通过游戏内的链接打开此页面');
+      return;
+    }
+    if (!username.value.trim()) {
+      showToast('未读取到用户名');
+      return;
+    }
+    if (password.value.length < 6 || password.value.length > 64) {
+      password.focus();
+      showToast('密码长度需在 6-64 位之间');
+      return;
+    }
+    if (password.value !== confirm.value) {
+      confirm.focus();
+      showToast('两次输入的密码不一致');
+      return;
+    }
+
+    submitBtn.disabled = true;
+    showToast('正在保存…');
+
+    const saved = await postJson('/api/bind', {
+      token: token,
+      username: username.value.trim(),
+      password: password.value,
+    });
+    if (!saved.ok) {
+      submitBtn.disabled = false;
+      showToast((saved.data && saved.data.message) || '密码保存失败');
+      return;
+    }
+
+    const generated = await postJson('/api/bind-code', {
+      token: token,
+      username: username.value.trim(),
+    });
+    if (!generated.ok) {
+      submitBtn.disabled = false;
+      showToast((generated.data && generated.data.message) || '验证码生成失败');
+      return;
+    }
+
+    showJoin(generated.data.code);
+    showToast('密码已保存，请先加入群聊');
+  }
+
+  joinBtn.addEventListener('click', () => {
+    window.open(QQ_GROUP_URL, '_blank', 'noopener');
+    showToast('已在新标签页打开加群页面');
+  });
+
+  joinedBtn.addEventListener('click', () => {
+    if (!pendingCode) {
+      showToast('验证码已失效，请重试');
+      return;
+    }
+    stepJoin.hidden = true;
+    showCode(pendingCode);
+  });
+
+  submitBtn.addEventListener('click', submit);
+  confirm.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      submit();
+    }
+  });
+
+  window.addEventListener('pagehide', stopPolling);
+
+  backLink.href = backUrl;
+  backLink2.href = backUrl;
+  const backLink3 = document.getElementById('backLink3');
+  if (backLink3) {
+    backLink3.href = backUrl;
+  }
+  loadRandomBackground();
+  applyConfig();
+  loadPlayerId();
+})();

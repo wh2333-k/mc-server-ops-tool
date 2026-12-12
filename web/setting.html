@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>网站设置 · 登录</title>
+  <link rel="stylesheet" href="/setting.css">
+</head>
+<body>
+  <img class="page-bg" id="bg" alt="" aria-hidden="true">
+
+  <div class="auth">
+    <div class="auth-card">
+      <h1 class="auth-card__title" id="authTitle">网站设置</h1>
+      <p class="auth-card__hint" id="authHint">正在检查配置状态…</p>
+
+      <!-- 首次注册：仅在没有管理密码时显示 -->
+      <div id="stepInit" hidden>
+        <label class="panel__label" for="initAccount">管理员账号</label>
+        <input class="panel__field" type="text" id="initAccount" value="admin" autocomplete="username" placeholder="字母、数字、下划线">
+        <label class="panel__label" for="initPassword">管理密码</label>
+        <input class="panel__field" type="password" id="initPassword" autocomplete="new-password" placeholder="至少 6 位">
+        <label class="panel__label" for="initConfirm">确认密码</label>
+        <input class="panel__field" type="password" id="initConfirm" autocomplete="new-password" placeholder="再次输入">
+        <button class="btn btn--primary btn--block" type="button" id="initBtn">注册并进入</button>
+      </div>
+
+      <!-- 登录 -->
+      <div id="stepLogin" hidden>
+        <label class="panel__label" for="loginAccount">管理员账号</label>
+        <input class="panel__field" type="text" id="loginAccount" autocomplete="username" placeholder="管理员账号">
+        <label class="panel__label" for="loginPassword">管理密码</label>
+        <input class="panel__field" type="password" id="loginPassword" autocomplete="current-password" placeholder="输入管理密码">
+        <button class="btn btn--primary btn--block" type="button" id="loginBtn">登录</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/setting-login.js"></script>
+</body>
+</html>

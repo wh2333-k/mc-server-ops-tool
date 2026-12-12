@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>登录服务器</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="stage">
+    <img class="stage__bg" id="bg" alt="" draggable="false">
+
+    <section class="panel">
+      <h1 class="panel__title">登录服务器</h1>
+      <form class="login-form" id="loginForm" novalidate>
+        <label class="panel__label" for="account">游戏ID<span class="req">*</span></label>
+        <input class="panel__field" type="text" id="account" autocomplete="off" placeholder="游戏ID">
+        <label class="panel__label" for="password">密码<span class="req">*</span></label>
+        <input class="panel__field" type="password" id="password" autocomplete="current-password" placeholder="密码">
+        <a class="panel__find" href="#" id="findLink">找回密码</a>
+        <div class="panel__actions">
+          <button class="panel__btn panel__btn--login" type="submit" id="loginBtn">登录</button>
+          <button class="panel__btn panel__btn--bind" type="button" id="bindBtn">绑定</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="credit">背景图来源于网络，非商用，若侵权请联系腐竹删除</div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+  <script src="script.js"></script>
+</body>
+</html>

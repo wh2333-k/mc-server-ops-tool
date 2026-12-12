@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>找回密码</title>
+  <link rel="stylesheet" href="reset.css">
+</head>
+<body>
+  <div class="stage">
+    <img class="stage__bg" id="bg" alt="" draggable="false">
+
+    <section class="panel">
+      <h1 class="panel__title">找回密码</h1>
+
+      <div class="reset-step" id="stepRequest">
+        <p class="reset-hint" id="reqHint">正在提交申请…</p>
+        <div class="reset-code" id="reqCode"></div>
+        <p class="reset-note">请回到群内，等待绑定账号审批<br>（5 分钟内有效）</p>
+        <a class="panel__back" href="index.html" id="backLink1">返回登录</a>
+      </div>
+
+      <div class="reset-step" id="stepReset" hidden>
+        <label class="panel__label" for="newPassword">新密码</label>
+        <input class="panel__field" type="password" id="newPassword" autocomplete="new-password" placeholder="新密码">
+        <label class="panel__label" for="newConfirm">确认密码</label>
+        <input class="panel__field" type="password" id="newConfirm" autocomplete="new-password" placeholder="确认密码">
+        <button class="panel__submit" type="button" id="submitBtn">确认重置</button>
+        <a class="panel__back" href="index.html" id="backLink2">返回登录</a>
+      </div>
+
+      <div class="reset-step" id="stepFail" hidden>
+        <p class="reset-hint" id="failHint">验证失败</p>
+        <a class="panel__back" href="index.html" id="backLink3">返回登录</a>
+      </div>
+    </section>
+
+    <div class="credit">背景图来源于网络，非商用，若侵权请联系腐竹删除</div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+  <script src="reset.js"></script>
+</body>
+</html>

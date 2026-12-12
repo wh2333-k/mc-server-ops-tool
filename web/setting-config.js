@@ -1,0 +1,596 @@
+// 配置页：需要先登录（adminToken），未登录自动跳回入口页
+(() => {
+  const adminToken = sessionStorage.getItem('adminToken') || '';
+  if (!adminToken) {
+    window.location.replace('/setting');
+    return;
+  }
+
+  const toast = document.getElementById('toast');
+  const pageTitle = document.getElementById('pageTitle');
+  const fieldIds = {
+    loginTitle: 'loginTitle',
+    loginBtnText: 'loginBtnText',
+    bindBtnText: 'bindBtnText',
+    findLinkText: 'findLinkText',
+    groupHint: 'groupHint',
+    groupID: 'groupID',
+    groupURL: 'groupURL',
+    bindTTL: 'bindTTL',
+    resetEnabled: 'resetEnabled',
+    resetTTL: 'resetTTL',
+  };
+  const fields = {
+    login_title: document.getElementById('loginTitle'),
+    login_btn: document.getElementById('loginBtnText'),
+    bind_btn: document.getElementById('bindBtnText'),
+    find_link: document.getElementById('findLinkText'),
+    bind_join_hint: document.getElementById('groupHint'),
+    qq_group_id: document.getElementById('groupID'),
+    qq_group_url: document.getElementById('groupURL'),
+    bind_code_ttl: document.getElementById('bindTTL'),
+    reset_enabled: document.getElementById('resetEnabled'),
+    reset_ttl: document.getElementById('resetTTL'),
+  };
+  const saveBtn = document.getElementById('saveBtn');
+  const testBtn = document.getElementById('testBtn');
+  const logoutLink = document.getElementById('logoutLink');
+  const currentPassword = document.getElementById('currentPassword');
+  const newAccount = document.getElementById('newAccount');
+  const newPassword = document.getElementById('newPassword');
+  const newConfirm = document.getElementById('newConfirm');
+  const adminSaveBtn = document.getElementById('adminSaveBtn');
+  const pluginDir = document.getElementById('pluginDir');
+  const pluginLoadBtn = document.getElementById('pluginLoadBtn');
+  const pluginFile = document.getElementById('pluginFile');
+  const pluginEditor = document.getElementById('pluginEditor');
+  const pluginSaveBtn = document.getElementById('pluginSaveBtn');
+  const pluginHints = document.getElementById('pluginHints');
+  const pluginForm = document.getElementById('pluginForm');
+  const botAppid = document.getElementById('botAppid');
+  const botSecret = document.getElementById('botSecret');
+  const botSuperusers = document.getElementById('botSuperusers');
+  const sapDb = document.getElementById('sapDb');
+  const sapApiKey = document.getElementById('sapApiKey');
+  const pluginDirCfg = document.getElementById('pluginDirCfg');
+  const botSaveBtn = document.getElementById('botSaveBtn');
+  const bgFile = document.getElementById('bgFile');
+  const bgUploadBtn = document.getElementById('bgUploadBtn');
+  const bgStatus = document.getElementById('bgStatus');
+
+  let toastTimer = 0;
+  let currentPlugin = null;
+
+  function showToast(message, duration = 2400) {
+    toast.textContent = message;
+    toast.classList.add('is-visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('is-visible'), duration);
+  }
+
+  async function api(path, options = {}) {
+    const headers = Object.assign({}, options.headers || {});
+    if (adminToken) {
+      headers['X-Admin-Token'] = adminToken;
+    }
+    if (options.body) {
+      headers['Content-Type'] = 'application/json';
+    }
+    const resp = await fetch(path, Object.assign({}, options, { headers }));
+    let data = null;
+    try {
+      data = await resp.json();
+    } catch (error) {
+      data = null;
+    }
+    return { ok: resp.ok, data };
+  }
+
+  function switchTab(name) {
+    document.querySelectorAll('.tab').forEach(function (tab) {
+      tab.classList.toggle('is-active', tab.dataset.tab === name);
+    });
+    document.querySelectorAll('.tab-panel').forEach(function (panel) {
+      panel.hidden = panel.id !== 'tab-' + name;
+    });
+    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置' };
+    if (pageTitle) {
+      pageTitle.textContent = titles[name] || '网站设置';
+    }
+  }
+
+  // 插件配置项说明（每条 ≤20 字）
+  const CONFIG_HINTS = {
+    'auth.mode': '认证模式 local/remote/both',
+    'auth.min-password-length': '密码最小长度',
+    'auth.max-password-length': '密码最大长度',
+    'auth.bcrypt-cost': '密码哈希强度(4-31)',
+    'auth.remote.api-url': '认证服务根地址',
+    'auth.remote.api-key': '认证服务密钥',
+    'auth.remote.server-id': '服务器标识',
+    'auth.remote.poll-interval': '轮询间隔(秒)',
+    'auth.remote.timeout': '请求超时(秒)',
+    'auth.remote.connect-timeout': '连接超时(秒)',
+    'auth.remote.https-only': '是否强制HTTPS',
+    'auth.remote.token-ttl': '登录令牌有效期(秒)',
+    'auth.remote.login-url': '登录页地址模板',
+    'session.grace-period': '断线重连宽限期(秒)',
+    'session.ip-strict': '宽限期校验IP',
+    'session.input-timeout': '密码输入超时(秒)',
+    'restriction.freeze-movement': '冻结移动',
+    'restriction.freeze-chat': '禁止聊天',
+    'restriction.freeze-interaction': '禁止交互',
+    'restriction.freeze-inventory': '禁止背包操作',
+    'restriction.freeze-damage': '免疫伤害',
+    'restriction.allowed-commands': '未登录允许的命令',
+    'gui.enabled': '启用物品栏GUI',
+    'gui.auto-open': '进服自动打开GUI',
+    'gui.chat-panel': '聊天栏可点击面板',
+    'database.type': '存储后端 sqlite/mysql',
+    'database.file': 'SQLite文件名',
+    'database.mysql.host': 'MySQL地址',
+    'database.mysql.port': 'MySQL端口',
+    'database.mysql.database': '数据库名',
+    'database.mysql.username': '数据库用户名',
+    'database.mysql.password': '数据库密码',
+    'database.mysql.use-ssl': '启用TLS',
+    'database.mysql.pool-size': '连接池大小',
+    'database.mysql.table-prefix': '表前缀',
+    'database.log-retention-days': '登录日志保留天数',
+    'settings.debug': '调试日志开关',
+  };
+
+  function fillConfig(cfg) {
+    fields.login_title.value = cfg.login_title || '';
+    fields.login_btn.value = cfg.login_btn || '';
+    fields.bind_btn.value = cfg.bind_btn || '';
+    fields.find_link.value = cfg.find_link || '';
+    fields.bind_join_hint.value = cfg.bind_join_hint || '';
+    fields.qq_group_id.value = cfg.qq_group_id || '';
+    fields.qq_group_url.value = cfg.qq_group_url || '';
+    fields.bind_code_ttl.value = cfg.bind_code_ttl || '300';
+    fields.reset_enabled.checked = cfg.reset_enabled === '1';
+    fields.reset_ttl.value = cfg.reset_ttl || '300';
+    botAppid.value = cfg.bot_appid || '';
+    botSecret.value = cfg.bot_secret || '';
+    botSuperusers.value = cfg.bot_superusers || '';
+    sapDb.value = cfg.sap_db || '';
+    sapApiKey.value = cfg.sap_api_key || '';
+    pluginDirCfg.value = cfg.plugin_dir || '';
+  }
+
+  async function loadConfig() {
+    const { ok, data } = await api('/api/setting/config');
+    if (!ok) {
+      if (data && data.message && /登录|过期/.test(data.message)) {
+        sessionStorage.removeItem('adminToken');
+        window.location.replace('/setting');
+        return;
+      }
+      showToast((data && data.message) || '读取配置失败');
+      return;
+    }
+    fillConfig(data.config);
+    let defaultDir = '';
+    const def = await api('/api/setting/plugin/default');
+    if (def.ok && def.data && def.data.dir) {
+      defaultDir = def.data.dir;
+    }
+    if (!pluginDir.value) {
+      pluginDir.value = defaultDir;
+    }
+    loadPluginDir(defaultDir);
+  }
+
+  async function doSave() {
+    const config = {
+      login_title: fields.login_title.value.trim(),
+      login_btn: fields.login_btn.value.trim(),
+      bind_btn: fields.bind_btn.value.trim(),
+      find_link: fields.find_link.value.trim(),
+      bind_join_hint: fields.bind_join_hint.value.trim(),
+      qq_group_id: fields.qq_group_id.value.trim(),
+      qq_group_url: fields.qq_group_url.value.trim(),
+      bind_code_ttl: fields.bind_code_ttl.value.trim(),
+      reset_enabled: fields.reset_enabled.checked ? '1' : '0',
+      reset_ttl: fields.reset_ttl.value.trim(),
+    };
+    saveBtn.disabled = true;
+    const { ok, data } = await api('/api/setting/config', {
+      method: 'POST',
+      body: JSON.stringify({ config }),
+    });
+    saveBtn.disabled = false;
+    if (!ok) {
+      showToast((data && data.message) || '保存失败');
+      return;
+    }
+    fillConfig(data.config);
+    showToast('设置已保存');
+  }
+
+  async function doUploadBackground() {
+    const file = bgFile && bgFile.files && bgFile.files[0];
+    if (!file) {
+      showToast('请先选择一张图片');
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      showToast('图片不能超过 8 MB');
+      return;
+    }
+    bgUploadBtn.disabled = true;
+    bgStatus.textContent = '正在上传…';
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const { ok, data } = await api('/api/setting/background', {
+        method: 'POST',
+        body: JSON.stringify({ name: file.name, data: dataUrl }),
+      });
+      if (!ok) {
+        bgStatus.textContent = '上传失败';
+        showToast((data && data.message) || '上传失败');
+        return;
+      }
+      bgStatus.textContent = '已上传，共 ' + ((data.images || []).length) + ' 张背景图';
+      showToast('背景图已上传');
+      if (data.file) {
+        const img = document.getElementById('bg');
+        if (img) {
+          img.src = '/bj-yxy/' + data.file;
+        }
+      }
+    } catch (error) {
+      bgStatus.textContent = '上传失败';
+      showToast('上传失败，请重试');
+    } finally {
+      bgUploadBtn.disabled = false;
+    }
+  }
+
+  async function doBotSave() {    const config = {
+      bot_appid: botAppid.value.trim(),
+      bot_secret: botSecret.value.trim(),
+      bot_superusers: botSuperusers.value.trim(),
+      sap_db: sapDb.value.trim(),
+      sap_api_key: sapApiKey.value.trim(),
+      plugin_dir: pluginDirCfg.value.trim(),
+    };
+    botSaveBtn.disabled = true;
+    const { ok, data } = await api('/api/setting/config', {
+      method: 'POST',
+      body: JSON.stringify({ config }),
+    });
+    botSaveBtn.disabled = false;
+    if (!ok) {
+      showToast((data && data.message) || '保存失败');
+      return;
+    }
+    fillConfig(data.config);
+    showToast('机器人设置已保存（重启机器人后生效）');
+  }
+
+  async function doAdminSave() {
+    const account = newAccount.value.trim();
+    const current = currentPassword.value;
+    const password = newPassword.value;
+    const confirm = newConfirm.value;
+    if (!current) {
+      currentPassword.focus();
+      showToast('请输入当前密码');
+      return;
+    }
+    if (!/^[A-Za-z0-9_]{2,32}$/.test(account)) {
+      newAccount.focus();
+      showToast('账号只能包含字母、数字、下划线（2-32 位）');
+      return;
+    }
+    if (password && password !== confirm) {
+      newConfirm.focus();
+      showToast('两次输入的新密码不一致');
+      return;
+    }
+    adminSaveBtn.disabled = true;
+    const { ok, data } = await api('/api/setting/admin', {
+      method: 'POST',
+      body: JSON.stringify({
+        current_password: current,
+        new_account: account,
+        new_password: password,
+        confirm: confirm,
+      }),
+    });
+    adminSaveBtn.disabled = false;
+    if (!ok) {
+      showToast((data && data.message) || '保存失败');
+      return;
+    }
+    if (data.token) {
+      sessionStorage.setItem('adminToken', data.token);
+    }
+    currentPassword.value = '';
+    newPassword.value = '';
+    newConfirm.value = '';
+    showToast('管理员账号已更新');
+  }
+
+  async function enterTestMode() {
+    const { ok, data } = await api('/api/setting/test-mode', { method: 'POST' });
+    if (!ok) {
+      showToast((data && data.message) || '无法进入测试模式');
+      return;
+    }
+    sessionStorage.setItem('testMode', '1');
+    sessionStorage.setItem('testToken', data.token);
+    window.location.href = '/login?token=' + encodeURIComponent(data.token);
+  }
+
+  function extractHints(text) {
+    const lines = text.split(/\r?\n/);
+    const stack = [];
+    const found = [];
+    const seen = new Set();
+    for (const line of lines) {
+      const match = line.match(/^(\s*)([A-Za-z0-9_-]+):\s*(.*)$/);
+      if (!match) {
+        continue;
+      }
+      const indent = match[1].length;
+      const key = match[2];
+      while (stack.length && stack[stack.length - 1].indent >= indent) {
+        stack.pop();
+      }
+      const full = (stack.length ? stack[stack.length - 1].path + '.' : '') + key;
+      stack.push({ indent: indent, path: full });
+      if (CONFIG_HINTS[full] && !seen.has(full)) {
+        seen.add(full);
+        found.push(full + '：' + CONFIG_HINTS[full]);
+      }
+    }
+    return found;
+  }
+
+  function renderHints(text, fileName) {
+    if (!fileName || fileName.indexOf('config') === -1) {
+      pluginHints.innerHTML = '';
+      return;
+    }
+    const hints = extractHints(text);
+    pluginHints.innerHTML = hints.map(function (h) {
+      return '<div>' + h + '</div>';
+    }).join('');
+  }
+
+  async function loadPluginDir(defaultDir) {
+    const dir = pluginDir.value.trim() || defaultDir || '';
+    if (!dir) {
+      showToast('请填写插件目录');
+      return;
+    }
+    pluginLoadBtn.disabled = true;
+    const { ok, data } = await api('/api/setting/plugin/list?dir=' + encodeURIComponent(dir));
+    pluginLoadBtn.disabled = false;
+    if (!ok) {
+      showToast((data && data.message) || '读取目录失败');
+      return;
+    }
+    pluginDir.value = data.dir;
+    pluginFile.innerHTML = '';
+    (data.files || []).forEach(function (file) {
+      const option = document.createElement('option');
+      option.value = data.dir + '\\' + file.name;
+      option.textContent = file.name + '（' + file.size + ' B）';
+      pluginFile.appendChild(option);
+    });
+    const preferred = (data.files || []).find(function (f) { return f.name === 'config.yml'; });
+    if (preferred) {
+      pluginFile.value = data.dir + '\\' + preferred.name;
+    }
+    if (pluginFile.value) {
+      await loadPluginFile(pluginFile.value);
+    } else {
+      pluginEditor.value = '';
+      pluginHints.innerHTML = '';
+    }
+  }
+
+  function isYamlFile(name) {
+    return /\.ya?ml$/i.test(name);
+  }
+
+  function parseYamlItems(text) {
+    const lines = text.split(/\r?\n/);
+    const items = [];
+    const stack = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const match = line.match(/^(\s*)([A-Za-z0-9_-]+):\s*(.*)$/);
+      if (!match) {
+        continue;
+      }
+      const indent = match[1].length;
+      const key = match[2];
+      const rawValue = match[3];
+      while (stack.length && stack[stack.length - 1].indent >= indent) {
+        stack.pop();
+      }
+      const full = (stack.length ? stack[stack.length - 1].path + '.' : '') + key;
+      stack.push({ indent: indent, path: full });
+
+      const listLines = [];
+      let j = i + 1;
+      while (j < lines.length) {
+        const next = lines[j];
+        if (!next.trim()) {
+          break;
+        }
+        const nextIndent = (next.match(/^\s*/) || [''])[0].length;
+        if (nextIndent <= indent || !/^\s*-\s+/.test(next)) {
+          break;
+        }
+        listLines.push(j);
+        j++;
+      }
+
+      if (!rawValue.trim() && listLines.length === 0) {
+        continue;
+      }
+      if (listLines.length) {
+        items.push({
+          path: full,
+          key: key,
+          indent: indent,
+          lineIndex: i,
+          lines: [i].concat(listLines),
+          type: 'list',
+          value: listLines.map(function (idx) { return lines[idx].trim().replace(/^-\s+/, ''); }).join('\n'),
+        });
+      } else {
+        items.push({
+          path: full,
+          key: key,
+          indent: indent,
+          lineIndex: i,
+          lines: [i],
+          type: 'scalar',
+          value: rawValue,
+        });
+      }
+    }
+    return { items: items, lines: lines };
+  }
+
+  function renderPluginForm(items) {
+    pluginForm.innerHTML = '';
+    items.forEach(function (item) {
+      const wrap = document.createElement('div');
+      wrap.className = 'form-item';
+      const label = document.createElement('label');
+      const hint = CONFIG_HINTS[item.path] || '';
+      label.textContent = item.key + (hint ? '（' + hint + '）' : '');
+      wrap.appendChild(label);
+      let input;
+      if (item.type === 'list') {
+        input = document.createElement('textarea');
+        input.rows = 5;
+      } else {
+        input = document.createElement('input');
+        input.type = 'text';
+      }
+      input.id = 'yaml-' + item.path.replace(/[^A-Za-z0-9_-]/g, '_');
+      input.value = item.value;
+      wrap.appendChild(input);
+      pluginForm.appendChild(wrap);
+    });
+  }
+
+  function buildYamlText(text, edits) {
+    const lines = text.split(/\r?\n/);
+    const sorted = edits.slice().sort(function (a, b) { return b.lines[0] - a.lines[0]; });
+    for (const edit of sorted) {
+      const start = edit.lines[0];
+      if (edit.type === 'list') {
+        const indent = (lines[start].match(/^\s*/) || [''])[0];
+        const listItems = edit.value.split('\n').filter(function (v) { return v.trim(); });
+        const newLines = [lines[start]];
+        listItems.forEach(function (item) {
+          newLines.push(indent + '  - ' + item.trim());
+        });
+        lines.splice(start, edit.lines.length, ...newLines);
+      } else {
+        const match = lines[start].match(/^(\s*[A-Za-z0-9_-]+:\s*)(.*)$/);
+        if (match) {
+          lines[start] = match[1] + edit.value;
+        }
+      }
+    }
+    return lines.join('\n');
+  }
+
+  async function loadPluginFile(path) {
+    const { ok, data } = await api('/api/setting/plugin/file?path=' + encodeURIComponent(path));
+    if (!ok) {
+      showToast((data && data.message) || '读取文件失败');
+      return;
+    }
+    const name = path.split(/[\\/]/).pop();
+    currentPlugin = { path: path, content: data.content, name: name, isYaml: isYamlFile(name) };
+    if (currentPlugin.isYaml) {
+      const parsed = parseYamlItems(data.content);
+      currentPlugin.items = parsed.items;
+      pluginEditor.hidden = true;
+      pluginForm.hidden = false;
+      renderPluginForm(parsed.items);
+    } else {
+      currentPlugin.items = [];
+      pluginEditor.hidden = false;
+      pluginForm.hidden = true;
+      pluginEditor.value = data.content;
+    }
+    renderHints(data.content, name);
+  }
+
+  async function savePluginFile() {
+    if (!currentPlugin) {
+      showToast('请先选择配置文件');
+      return;
+    }
+    let content = currentPlugin.content;
+    if (currentPlugin.isYaml) {
+      const edits = [];
+      currentPlugin.items.forEach(function (item) {
+        const input = document.getElementById('yaml-' + item.path.replace(/[^A-Za-z0-9_-]/g, '_'));
+        if (!input) {
+          return;
+        }
+        if (input.value !== item.value) {
+          edits.push({ lines: item.lines, type: item.type, value: input.value });
+        }
+      });
+      if (edits.length) {
+        content = buildYamlText(currentPlugin.content, edits);
+      }
+    } else {
+      content = pluginEditor.value;
+    }
+    pluginSaveBtn.disabled = true;
+    const { ok, data } = await api('/api/setting/plugin/file', {
+      method: 'POST',
+      body: JSON.stringify({ path: currentPlugin.path, content: content }),
+    });
+    pluginSaveBtn.disabled = false;
+    if (!ok) {
+      showToast((data && data.message) || '保存失败');
+      return;
+    }
+    showToast('已保存（原文件已备份）');
+    await loadPluginFile(currentPlugin.path);
+  }
+
+  document.querySelectorAll('.tab').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      switchTab(tab.dataset.tab);
+    });
+  });
+
+  adminSaveBtn.addEventListener('click', doAdminSave);
+  botSaveBtn.addEventListener('click', doBotSave);
+  bgUploadBtn.addEventListener('click', doUploadBackground);
+  pluginLoadBtn.addEventListener('click', loadPluginDir);
+  pluginFile.addEventListener('change', function () { loadPluginFile(pluginFile.value); });
+  pluginSaveBtn.addEventListener('click', savePluginFile);
+  saveBtn.addEventListener('click', doSave);
+  testBtn.addEventListener('click', enterTestMode);
+  logoutLink.addEventListener('click', function (event) {
+    event.preventDefault();
+    sessionStorage.removeItem('adminToken');
+    window.location.replace('/setting');
+  });
+
+  loadConfig();
+})();
