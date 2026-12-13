@@ -40,6 +40,59 @@ pip install nonebot2 nonebot-adapter-qq "nonebot2[httpx]" "nonebot2[fastapi]" mc
 
 > 配置页地址：`http://127.0.0.2:8080/setting`（仅本地可访问）
 
+## 连接 Minecraft 服务器（重要）
+
+网站和机器人只是「外部认证端」，真正拦截玩家、发放登录令牌的是 **ServerAuthPlatform 插件**。两者靠 HTTP 对接。
+
+### 1. 安装插件
+
+把 `ServerAuthPlatform` 的 `.jar` 放进服务器 `plugins\` 目录，启动一次服务器生成配置。
+
+### 2. 配置插件（`plugins\ServerAuthPlatform\config.yml`）
+
+把插件切换到 **远程认证模式**，并让它指向本工具：
+
+```yaml
+auth:
+  mode: remote          # 不要用 local
+  remote:
+    api-url: "http://127.0.0.1:8080"        # 本工具网站地址
+    api-key: "换成你自己的密钥"               # 要和配置页「插件 API Key」一致
+    server-id: "server-1"
+    poll-interval: 5
+    login-url: "http://127.0.0.1:8080/login?token={token}"
+    https-only: false
+```
+
+地址怎么填：
+
+| 情况 | api-url 填 |
+|---|---|
+| 网站和 MC 服务器在**同一台机器** | `http://127.0.0.1:8080` |
+| 不在同一台机器（同一内网） | `http://网站所在机器内网IP:8080` |
+| 走内网穿透/公网（frp 等） | `http://你的公网域名或IP:端口` |
+
+> `login-url` 里的 `{token}` 必须保留，插件会把令牌替换进去。
+
+### 3. 在配置页填两项
+
+打开本工具配置页 →「机器人设置」：
+
+- **插件 API Key**：填和插件 `api-key` **一模一样**的值
+- **玩家ID库路径**：填插件 `data.db` 的完整路径，例如
+  `D:\你的服务器\plugins\ServerAuthPlatform\data.db`
+
+### 4. 生效
+
+改完插件配置后，在服务器控制台执行 `/authadmin reload`，或重启服务器。
+
+### 验证是否连通
+
+1. 游戏内执行 `/remote`，聊天栏出现可点击的登录链接 → 说明插件已连上网站
+2. 点击链接打开网页、登录 → 回到游戏自动解锁
+
+如果 `/remote` 提示请求失败，检查：`api-url` 是否可达（浏览器能打开 `http://地址:8080/auth/ping`）、`api-key` 是否两边一致。
+
 ## 使用说明
 
 ### 管理员首次配置
