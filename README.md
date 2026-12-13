@@ -50,29 +50,32 @@ pip install nonebot2 nonebot-adapter-qq "nonebot2[httpx]" "nonebot2[fastapi]" mc
 
 ### 2. 配置插件（`plugins\ServerAuthPlatform\config.yml`）
 
-把插件切换到 **远程认证模式**，并让它指向本工具：
+把插件切换到 **remote（外置登录验证）** 模式，并让它指向本工具：
 
 ```yaml
 auth:
-  mode: remote          # 不要用 local
+  mode: remote
   remote:
-    api-url: "http://127.0.0.1:8080"        # 本工具网站地址
-    api-key: "换成你自己的密钥"               # 要和配置页「插件 API Key」一致
+    api-url: "http://127.0.0.1:8080"                    # 插件访问网站用
+    api-key: "换成你自己的密钥"                          # 要和配置页「插件 API Key」一致
     server-id: "server-1"
     poll-interval: 5
-    login-url: "http://127.0.0.1:8080/login?token={token}"
+    login-url: "http://你的公网或穿透地址:端口/login?token={token}"   # 玩家浏览器访问用
     https-only: false
 ```
 
-地址怎么填：
+**这里有两个地址，作用完全不同，不要填混：**
 
-| 情况 | api-url 填 |
-|---|---|
-| 网站和 MC 服务器在**同一台机器** | `http://127.0.0.1:8080` |
-| 不在同一台机器（同一内网） | `http://网站所在机器内网IP:8080` |
-| 走内网穿透/公网（frp 等） | `http://你的公网域名或IP:端口` |
+| 配置项 | 谁访问它 | 怎么填 |
+|---|---|---|
+| `api-url` | **插件**（MC 服务器进程）访问网站 | 同机可用 `http://127.0.0.1:8080`；跨机用内网/公网地址 |
+| `login-url` | **玩家浏览器**访问 | **必须是玩家能打开的公网地址**（frp / 内网穿透 / 已过白的域名），不能填 `127.0.0.1` |
 
+> 除腐竹本人（在服务器主机上玩）之外，其他玩家都不在服务器那台机器上，所以 `login-url` 必须是公网可达的地址；只写 `127.0.0.1` 的话，玩家点开链接会打不开。
+>
 > `login-url` 里的 `{token}` 必须保留，插件会把令牌替换进去。
+
+> 认证模式：本工具的网站 / 机器人依赖插件的 **remote（Remote 外置登录）接口**。如果你的插件版本还支持 other 模式（local / both 等），可以按需组合，但外置登录这部分必须走到 remote 的 HTTP 接口上。具体以插件文档为准。
 
 ### 3. 在配置页填两项
 
