@@ -80,7 +80,7 @@ auth:
 
 - **插件 API Key**：填和插件 `api-key` **一模一样**的值
 - **玩家ID库路径**：填插件 `data.db` 的完整路径，例如
-  `D:\你的服务器\plugins\ServerAuthPlatform\data.db`
+  `<你的服务器目录>\plugins\ServerAuthPlatform\data.db`
 
 ### 4. 生效
 
