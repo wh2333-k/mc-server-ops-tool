@@ -17,8 +17,10 @@
 
 - Windows
 - Python 3.10+（`py -3` 或 `python` 可用）
-- 一个 QQ 官方机器人（[QQ 开放平台](https://q.qq.com) 创建，拿 AppID / AppSecret）
+- **自己的 QQ 机器人**：先到 [QQ 开放平台](https://q.qq.com) 注册开发者账号并创建一个机器人，拿到 **AppID / AppSecret**（填到配置页「机器人设置」里）。
 - Minecraft 服务器已安装并配置 [ServerAuthPlatform](https://www.minebbs.com/resources/serverauthplatform-v-app.18344/)（远程认证模式）
+
+> 没有 QQ 机器人时，网站部分可以正常使用（登录 / 绑定 / 找回密码等），只是 QQ 机器人不会上线。
 
 ## 快速开始
 
