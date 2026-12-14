@@ -1,6 +1,8 @@
 // 登录页交互
 (() => {
-  if (sessionStorage.getItem('testMode')) {
+  const testParam = new URLSearchParams(window.location.search).get('test') === '1';
+  const isTest = testParam || !!sessionStorage.getItem('testMode');
+  if (isTest) {
     const testBack = document.getElementById('testBackLink');
     if (testBack) testBack.hidden = false;
   }
@@ -186,7 +188,7 @@
     const token =
       readToken() ||
       (sessionStorage.getItem('testMode') ? sessionStorage.getItem('testToken') : '');
-    window.location.href = 'bind.html' + (token ? '?token=' + encodeURIComponent(token) : '');
+    window.location.href = 'bind.html' + (token ? '?token=' + encodeURIComponent(token) : '') + (isTest ? '&test=1' : '');
   });
 
   document.getElementById('findLink').addEventListener('click', (event) => {
@@ -198,7 +200,7 @@
       showToast('请通过游戏内的链接打开此页面');
       return;
     }
-    window.location.href = 'reset.html?token=' + encodeURIComponent(token);
+    window.location.href = 'reset.html?token=' + encodeURIComponent(token) + (isTest ? '&test=1' : '');
   });
 
   async function applyConfig() {

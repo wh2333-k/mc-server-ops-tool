@@ -399,7 +399,7 @@
     }
     sessionStorage.setItem('testMode', '1');
     sessionStorage.setItem('testToken', data.token);
-    window.location.href = '/login?token=' + encodeURIComponent(data.token);
+    window.open('/login?token=' + encodeURIComponent(data.token) + '&test=1', '_blank', 'noopener');
   }
 
   function extractHints(text) {
