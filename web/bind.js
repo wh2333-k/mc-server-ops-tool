@@ -216,18 +216,19 @@
       return;
     }
 
-    const generated = await postJson('/api/bind-code', {
-      token: token,
-      username: username.value.trim(),
-    });
-    if (!generated.ok) {
-      submitBtn.disabled = false;
-      showToast((generated.data && generated.data.message) || '验证码生成失败');
-      return;
-    }
-
-    showJoin(generated.data.code);
-    showToast('密码已保存，请先加入群聊');
+    // 注册不再强制绑定 QQ 群（跳过验证码步骤）
+    submitBtn.disabled = false;
+    bindForm.hidden = true;
+    codeStep.classList.add('is-done');
+    document.getElementById('codeLabel').hidden = true;
+    codeValue.textContent = '注册成功';
+    codeHint.textContent = '5 秒后返回登录页…';
+    codeCmd.hidden = true;
+    backLink2.hidden = true;
+    showToast('密码已保存，注册成功', 5200);
+    setTimeout(() => {
+      window.location.href = backUrl;
+    }, 5000);
   }
 
   joinBtn.addEventListener('click', () => {

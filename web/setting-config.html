@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/setting.css">
 </head>
 <body>
-  <img class="page-bg" id="bg" alt="" aria-hidden="true">
+  <img class="page-bg" id="bg" src="assets/default-bg.jpg" alt="" aria-hidden="true">
 
   <div class="app" id="stepConfig">
     <aside class="sidebar">
@@ -29,6 +29,10 @@
         <button class="tab nav__item" type="button" data-tab="bot">
           <span class="nav__icon">◈</span><span class="nav__label">机器人设置</span>
         </button>
+        <button class="tab nav__item" type="button" data-tab="reset" id="navReset" hidden>
+          <span class="nav__icon">✎</span><span class="nav__label">找回密码审批</span>
+        </button>
+
         <button class="tab nav__item" type="button" data-tab="plugin">
           <span class="nav__icon">⚙</span><span class="nav__label">插件设置</span>
         </button>
@@ -127,6 +131,18 @@
 
           <div class="actions">
             <button class="btn btn--primary" type="button" id="botSaveBtn">保存机器人设置</button>
+          </div>
+        </section>
+
+        <!-- 找回密码审批（仅禁用 QQ 机器人时显示） -->
+        <section class="tab-panel card" id="tab-reset" hidden>
+          <h2 class="card__title">找回密码审批</h2>
+          <div class="fields">
+            <div class="field"><span class="panel__label">状态</span><span class="panel__label" id="resetHint">加载中…</span></div>
+          </div>
+          <div id="resetList"></div>
+          <div class="actions">
+            <button class="btn btn--ghost" type="button" id="resetRefreshBtn">刷新列表</button>
           </div>
         </section>
 

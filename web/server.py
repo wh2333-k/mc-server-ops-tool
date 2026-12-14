@@ -351,6 +351,7 @@ def check_admin_session(token: str) -> bool:
     return True
 
 
+BOT_ENABLED = os.environ.get("BOT_ENABLED", "1").strip() != "0"
 PLUGIN_DEFAULT_DIR = os.environ.get("PLUGIN_DEFAULT_DIR", getattr(_local_defaults, "PLUGIN_DEFAULT_DIR", "") if _local_defaults is not None else "")
 PLUGIN_EDIT_EXTS = {".yml", ".yaml", ".conf", ".txt", ".properties", ".json", ".toml"}
 PLUGIN_MAX_BYTES = 512 * 1024
@@ -511,6 +512,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/setting/config":
             self.handle_setting_config_get()
             return
+        if parsed.path == "/api/setting/reset-requests":
+            self.handle_setting_reset_list()
+            return
         if parsed.path == "/api/setting/plugin/default":
             self.handle_plugin_default()
             return
@@ -568,6 +572,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/setting/background":
             self.handle_upload_background()
+            return
+        if parsed.path == "/api/setting/reset-decide":
+            self.handle_setting_reset_decide()
             return
         if parsed.path == "/api/setting/admin":
             self.handle_setting_admin_update()
@@ -697,9 +704,6 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return self.send_json(401, {"success": False, "message": "令牌无效或已过期"})
         if bound.lower() != username.lower():
             return self.send_json(403, {"success": False, "message": "令牌与用户名不匹配"})
-        if lookup_bind_openid(bound) is None:
-            return self.send_json(400, {"success": False, "message": "该账号未绑定QQ，无法找回密码"})
-
         req_id = reset_request_create(bound)
         if not req_id:
             return self.send_json(500, {"success": False, "message": "申请创建失败，请稍后再试"})
@@ -808,6 +812,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
             "success": True,
             "initialized": bool(password_hash),
             "account": account or DEFAULT_ADMIN_ACCOUNT,
+            "bot_enabled": BOT_ENABLED,
         })
 
     def handle_setting_init(self):
@@ -845,6 +850,50 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if account != stored_account or not verify_password(password, password_hash):
             return self.send_json(401, {"success": False, "message": "账号或密码错误"})
         return self.send_json(200, {"success": True, "token": create_admin_session()})
+
+    def handle_setting_reset_list(self):
+        if not self._admin_guard():
+            return
+        rows = _query_all(
+            BOT_DB,
+            "SELECT id, mc_name, status, created_at, expires_at FROM reset_requests "
+            "WHERE status='pending' ORDER BY created_at DESC",
+        )
+        now = int(time.time())
+        items = []
+        for row in rows:
+            items.append({
+                "id": row[0],
+                "mc_name": row[1],
+                "status": row[2],
+                "created_at": row[3],
+                "expires_at": row[4],
+                "expired": int(row[4]) < now,
+            })
+        return self.send_json(200, {"success": True, "requests": items, "bot_enabled": BOT_ENABLED})
+
+    def handle_setting_reset_decide(self):
+        if not self._admin_guard():
+            return
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        req_id = str(body.get("id") or "").strip()
+        approve = bool(body.get("approve"))
+        if not req_id:
+            return self.send_json(400, {"success": False, "message": "缺少申请编号"})
+        row = lookup_reset_request(req_id)
+        if row is None:
+            return self.send_json(404, {"success": False, "message": "申请不存在"})
+        if row["status"] != "pending":
+            return self.send_json(400, {"success": False, "message": "该申请已处理或已失效"})
+        if int(row["expires_at"]) < int(time.time()):
+            expire_reset_request(req_id)
+            return self.send_json(400, {"success": False, "message": "申请已过期"})
+        status = "approved" if approve else "denied"
+        _execute(BOT_DB, "UPDATE reset_requests SET status=? WHERE id=?", (status, req_id))
+        print(f"[重置] 管理员{'通过' if approve else '拒绝'}申请 {req_id} 账号: {row['mc_name']}", flush=True)
+        return self.send_json(200, {"success": True, "status": status})
 
     def handle_setting_config_get(self):
         if not self._admin_guard():

@@ -59,6 +59,10 @@
   const bgFileName = document.getElementById('bgFileName');
   const bgUploadBtn = document.getElementById('bgUploadBtn');
   const bgStatus = document.getElementById('bgStatus');
+  const navReset = document.getElementById('navReset');
+  const resetList = document.getElementById('resetList');
+  const resetHint = document.getElementById('resetHint');
+  const resetRefreshBtn = document.getElementById('resetRefreshBtn');
 
   let toastTimer = 0;
   let currentPlugin = null;
@@ -95,7 +99,7 @@
     document.querySelectorAll('.tab-panel').forEach(function (panel) {
       panel.hidden = panel.id !== 'tab-' + name;
     });
-    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置' };
+    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批' };
     if (pageTitle) {
       pageTitle.textContent = titles[name] || '网站设置';
     }
@@ -182,6 +186,7 @@
       pluginDir.value = defaultDir;
     }
     loadPluginDir(defaultDir, true);
+    setupResetReview();
   }
 
   async function doSave() {
@@ -253,6 +258,71 @@
     } finally {
       bgUploadBtn.disabled = false;
     }
+  }
+
+  async function setupResetReview() {
+    if (!navReset) {
+      return;
+    }
+    const { ok, data } = await api('/api/setting/status');
+    const enabled = !(ok && data && data.bot_enabled === false);
+    navReset.hidden = enabled;
+    if (!enabled) {
+      loadResetRequests();
+    }
+  }
+
+  async function loadResetRequests() {
+    const { ok, data } = await api('/api/setting/reset-requests');
+    if (!ok) {
+      resetHint.textContent = '读取失败';
+      return;
+    }
+    const list = (data && data.requests) || [];
+    if (!list.length) {
+      resetHint.textContent = '暂无待审批申请';
+      resetList.innerHTML = '';
+      return;
+    }
+    resetHint.textContent = '共 ' + list.length + ' 条待审批';
+    resetList.innerHTML = '';
+    list.forEach(function (item) {
+      const row = document.createElement('div');
+      row.className = 'field';
+      const label = document.createElement('span');
+      label.className = 'panel__label';
+      label.textContent = item.mc_name + '（' + item.id + '）' + (item.expired ? ' 已过期' : '');
+      row.appendChild(label);
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      const okBtn = document.createElement('button');
+      okBtn.className = 'btn btn--primary';
+      okBtn.textContent = '通过';
+      okBtn.disabled = !!item.expired;
+      okBtn.addEventListener('click', function () { decideReset(item.id, true); });
+      const noBtn = document.createElement('button');
+      noBtn.className = 'btn btn--ghost';
+      noBtn.textContent = '拒绝';
+      noBtn.disabled = !!item.expired;
+      noBtn.addEventListener('click', function () { decideReset(item.id, false); });
+      actions.appendChild(okBtn);
+      actions.appendChild(noBtn);
+      row.appendChild(actions);
+      resetList.appendChild(row);
+    });
+  }
+
+  async function decideReset(id, approve) {
+    const { ok, data } = await api('/api/setting/reset-decide', {
+      method: 'POST',
+      body: JSON.stringify({ id: id, approve: approve }),
+    });
+    if (!ok) {
+      showToast((data && data.message) || '操作失败');
+      return;
+    }
+    showToast(approve ? '已通过审批' : '已拒绝申请');
+    loadResetRequests();
   }
 
   async function doBotSave() {    const config = {
@@ -583,6 +653,9 @@
   adminSaveBtn.addEventListener('click', doAdminSave);
   botSaveBtn.addEventListener('click', doBotSave);
   bgUploadBtn.addEventListener('click', doUploadBackground);
+  if (resetRefreshBtn) {
+    resetRefreshBtn.addEventListener('click', loadResetRequests);
+  }
   if (bgPickBtn && bgFile) {
     bgPickBtn.addEventListener('click', function () { bgFile.click(); });
     bgFile.addEventListener('change', function () {
