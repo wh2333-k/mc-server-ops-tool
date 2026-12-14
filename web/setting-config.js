@@ -55,6 +55,8 @@
   const pluginDirCfg = document.getElementById('pluginDirCfg');
   const botSaveBtn = document.getElementById('botSaveBtn');
   const bgFile = document.getElementById('bgFile');
+  const bgPickBtn = document.getElementById('bgPickBtn');
+  const bgFileName = document.getElementById('bgFileName');
   const bgUploadBtn = document.getElementById('bgUploadBtn');
   const bgStatus = document.getElementById('bgStatus');
 
@@ -581,6 +583,13 @@
   adminSaveBtn.addEventListener('click', doAdminSave);
   botSaveBtn.addEventListener('click', doBotSave);
   bgUploadBtn.addEventListener('click', doUploadBackground);
+  if (bgPickBtn && bgFile) {
+    bgPickBtn.addEventListener('click', function () { bgFile.click(); });
+    bgFile.addEventListener('change', function () {
+      const f = bgFile.files && bgFile.files[0];
+      bgFileName.textContent = f ? f.name : '未选择文件';
+    });
+  }
   pluginLoadBtn.addEventListener('click', loadPluginDir);
   pluginFile.addEventListener('change', function () { loadPluginFile(pluginFile.value); });
   pluginSaveBtn.addEventListener('click', savePluginFile);

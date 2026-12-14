@@ -75,7 +75,14 @@
 
           <h2 class="card__title card__title--sep">背景图</h2>
           <div class="fields">
-            <div class="field"><label class="panel__label" for="bgFile">上传背景图</label><input class="panel__field" type="file" id="bgFile" accept=".png,.jpg,.jpeg,.webp"></div>
+            <div class="field">
+              <label class="panel__label" for="bgFile">上传背景图</label>
+              <div class="file-picker">
+                <input class="file-picker__input" type="file" id="bgFile" accept=".png,.jpg,.jpeg,.webp">
+                <button class="btn btn--ghost" type="button" id="bgPickBtn">选择图片</button>
+                <span class="file-picker__name" id="bgFileName">未选择文件</span>
+              </div>
+            </div>
           </div>
           <div class="actions actions--left">
             <button class="btn btn--ghost" type="button" id="bgUploadBtn">上传并启用</button>

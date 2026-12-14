@@ -486,3 +486,24 @@ body {
     gap: 6px;
   }
 }
+
+/* 文件选择（背景图上传） */
+.file-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.file-picker__input {
+  display: none;
+}
+
+.file-picker__name {
+  font-size: 12px;
+  color: #8a7f8e;
+}
+
+.file-picker .btn {
+  height: 36px;
+  padding: 0 16px;
+}
