@@ -1,5 +1,9 @@
 // 登录页交互
 (() => {
+  if (sessionStorage.getItem('testMode')) {
+    const testBack = document.getElementById('testBackLink');
+    if (testBack) testBack.hidden = false;
+  }
   const form = document.getElementById('loginForm');
   const account = document.getElementById('account');
   const password = document.getElementById('password');

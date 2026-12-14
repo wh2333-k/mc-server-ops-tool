@@ -694,9 +694,18 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return self.send_json(400, {"success": False, "message": "缺少参数"})
 
         if self.is_test_token(token):
+            mc_name = username or "测试账号"
+            req_id = "TEST-" + secrets.token_hex(3).upper()
+            now = int(time.time())
+            _execute(
+                BOT_DB,
+                "INSERT OR REPLACE INTO reset_requests(id, mc_name, status, created_at, expires_at, notified) "
+                "VALUES(?, ?, 'pending', ?, ?, 0)",
+                (req_id, mc_name, now, now + RESET_TTL),
+            )
             return self.send_json(
                 200,
-                {"success": True, "request_id": "TESTRESET", "expires_in": RESET_TTL, "test": True},
+                {"success": True, "request_id": req_id, "expires_in": RESET_TTL, "test": True},
             )
 
         bound = lookup_username(token)
@@ -721,9 +730,17 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return self.send_json(400, {"success": False, "message": "参数错误"})
 
         if self.is_test_token(token):
+            row = lookup_reset_request(req_id)
+            if row is None:
+                return self.send_json(404, {"success": False, "message": "申请不存在"})
+            status = row["status"]
+            remain = max(0, int(row["expires_at"]) - int(time.time()))
+            if status == "pending" and remain <= 0:
+                expire_reset_request(req_id)
+                status = "expired"
             return self.send_json(
                 200,
-                {"success": True, "status": "approved", "expires_in": RESET_TTL, "test": True},
+                {"success": True, "status": status, "expires_in": remain, "test": True},
             )
 
         username = lookup_username(token)
@@ -869,6 +886,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 "created_at": row[3],
                 "expires_at": row[4],
                 "expired": int(row[4]) < now,
+                "test": str(row[0]).startswith("TEST-"),
             })
         return self.send_json(200, {"success": True, "requests": items, "bot_enabled": BOT_ENABLED})
 

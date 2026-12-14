@@ -1,5 +1,9 @@
 // 找回密码：发起申请 -> 等待群内审批 -> 设置新密码
 (() => {
+  if (sessionStorage.getItem('testMode')) {
+    const testBack = document.getElementById('testBackLink');
+    if (testBack) testBack.hidden = false;
+  }
   const bg = document.getElementById('bg');
   const toast = document.getElementById('toast');
   const stepRequest = document.getElementById('stepRequest');

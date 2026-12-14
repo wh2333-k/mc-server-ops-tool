@@ -1,5 +1,9 @@
 // 绑定页交互：设置密码 -> 生成验证码 -> 群内 /绑定 -> 轮询绑定结果
 (() => {
+  if (sessionStorage.getItem('testMode')) {
+    const testBack = document.getElementById('testBackLink');
+    if (testBack) testBack.hidden = false;
+  }
   const bindForm = document.getElementById('bindForm');
   const codeStep = document.getElementById('codeStep');
   const codeValue = document.getElementById('codeValue');

@@ -291,7 +291,7 @@
       row.className = 'field';
       const label = document.createElement('span');
       label.className = 'panel__label';
-      label.textContent = item.mc_name + '（' + item.id + '）' + (item.expired ? ' 已过期' : '');
+      label.textContent = item.mc_name + '（' + item.id + '）' + (item.test ? '（测试）' : '') + (item.expired ? ' 已过期' : '');
       row.appendChild(label);
       const actions = document.createElement('div');
       actions.className = 'actions';
