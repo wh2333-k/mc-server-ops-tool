@@ -10,7 +10,7 @@ body {
 body {
   margin: 0;
   min-height: 100vh;
-  background: linear-gradient(120deg, #fdeef6 0%, #eef4fd 48%, #f7ecf7 100%);
+  background: linear-gradient(120deg, #e9f7f2 0%, #eef6ff 48%, #e9f7f2 100%);
   color: #2f3338;
   font-family: "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -36,7 +36,7 @@ body {
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border: 1px solid rgba(255, 255, 255, 0.7);
-  box-shadow: 0 24px 60px rgba(160, 120, 170, 0.18), 0 2px 6px rgba(0, 0, 0, 0.03);
+  box-shadow: 0 24px 60px rgba(90, 160, 135, 0.15), 0 2px 6px rgba(0, 0, 0, 0.03);
 }
 
 .auth-card__title {
@@ -49,7 +49,7 @@ body {
 .auth-card__hint {
   margin: 0 0 18px;
   font-size: 13px;
-  color: #8a7f8e;
+  color: #7a8a84;
 }
 
 .auth-card .panel__label {
@@ -101,10 +101,10 @@ body {
   border-radius: 12px;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #ff9cc2, #ff7aa8);
+  background: linear-gradient(135deg, #20c997, #12b886);
   color: #fff;
   font-size: 18px;
-  box-shadow: 0 8px 18px rgba(255, 122, 168, 0.35);
+  box-shadow: 0 8px 18px rgba(18, 184, 134, 0.35);
 }
 
 .brand__text {
@@ -120,7 +120,7 @@ body {
 
 .brand__text small {
   font-size: 11px;
-  color: #a08fa6;
+  color: #8fa39b;
   letter-spacing: 0.08em;
 }
 
@@ -142,7 +142,7 @@ body {
   border: 0;
   border-radius: 14px;
   background: transparent;
-  color: #6c6373;
+  color: #5f6f68;
   font-family: inherit;
   font-size: 14px;
   text-align: left;
@@ -155,8 +155,8 @@ body {
 }
 
 .nav__item.is-active {
-  background: rgba(255, 129, 173, 0.14);
-  color: #e8508c;
+  background: rgba(18, 184, 134, 0.14);
+  color: #0f9d74;
   font-weight: 600;
 }
 
@@ -168,7 +168,7 @@ body {
   bottom: 12px;
   width: 3px;
   border-radius: 3px;
-  background: #ff7aa8;
+  background: #12b886;
 }
 
 .nav__icon {
@@ -189,15 +189,15 @@ body {
   height: 42px;
   border-radius: 13px;
   background: rgba(255, 255, 255, 0.75);
-  color: #8a6f80;
+  color: #6f8078;
   font-size: 13px;
   text-decoration: none;
-  border: 1px solid rgba(230, 210, 225, 0.9);
+  border: 1px solid rgba(200, 230, 218, 0.9);
 }
 
 .logout:hover {
   background: #ffffff;
-  color: #e8508c;
+  color: #0f9d74;
 }
 
 .main {
@@ -222,7 +222,7 @@ body {
 }
 
 .topbar__menu {
-  color: #b3a4b9;
+  color: #9fb3ab;
   font-size: 16px;
 }
 
@@ -250,13 +250,13 @@ body {
   margin: 0 0 12px;
   font-size: 15px;
   font-weight: 600;
-  color: #463b4d;
+  color: #2f3d37;
 }
 
 .card__title--sep {
   margin-top: 22px;
   padding-top: 18px;
-  border-top: 1px dashed #efe3ee;
+  border-top: 1px dashed #e2f0ea;
 }
 
 /* ---------- 字段 ---------- */
@@ -276,16 +276,16 @@ body {
 .panel__label {
   margin: 0;
   font-size: 13px;
-  color: #7a6f80;
+  color: #6f8078;
 }
 
 .panel__field {
   width: 100%;
   height: 38px;
   padding: 0 12px;
-  border: 1px solid #eadff0;
+  border: 1px solid #d5ece4;
   border-radius: 11px;
-  background: #fbf8fc;
+  background: #f6fdfa;
   font-family: inherit;
   font-size: 13.5px;
   color: #352f3a;
@@ -294,9 +294,9 @@ body {
 }
 
 .panel__field:focus {
-  border-color: #ffa9c8;
+  border-color: #4dd0a0;
   background: #ffffff;
-  box-shadow: 0 0 0 3px rgba(255, 138, 176, 0.18);
+  box-shadow: 0 0 0 3px rgba(18, 184, 134, 0.18);
 }
 
 .check {
@@ -304,14 +304,14 @@ body {
   align-items: center;
   gap: 8px;
   font-size: 13px;
-  color: #6c6373;
+  color: #5f6f68;
   cursor: pointer;
 }
 
 .check input {
   width: 16px;
   height: 16px;
-  accent-color: #ff7aa8;
+  accent-color: #12b886;
 }
 
 /* ---------- 按钮 ---------- */
@@ -347,9 +347,9 @@ body {
 }
 
 .btn--primary {
-  background: linear-gradient(135deg, #ff93bb, #ff6fa4);
+  background: linear-gradient(135deg, #20c997, #12b886);
   color: #ffffff;
-  box-shadow: 0 8px 18px rgba(255, 111, 164, 0.28);
+  box-shadow: 0 8px 18px rgba(18, 184, 134, 0.28);
 }
 
 .btn--primary:hover {
@@ -358,12 +358,12 @@ body {
 
 .btn--ghost {
   background: #ffffff;
-  color: #d24d84;
-  border: 1px solid #ffd0e1;
+  color: #0f9d74;
+  border: 1px solid #b8e8da;
 }
 
 .btn--ghost:hover {
-  background: #fff5f9;
+  background: #eefaf6;
 }
 
 /* ---------- 插件表单 ---------- */
@@ -385,7 +385,7 @@ body {
   display: block;
   margin: 0 0 5px;
   font-size: 12px;
-  color: #7a6f80;
+  color: #6f8078;
 }
 
 .plugin-form .form-item input,
@@ -393,9 +393,9 @@ body {
   width: 100%;
   height: 36px;
   padding: 0 10px;
-  border: 1px solid #eadff0;
+  border: 1px solid #d5ece4;
   border-radius: 9px;
-  background: #fbf8fc;
+  background: #f6fdfa;
   font-family: inherit;
   font-size: 13px;
   color: #352f3a;
@@ -428,7 +428,7 @@ body {
   margin: 12px 0 0;
   font-size: 12px;
   line-height: 1.7;
-  color: #8a7f8e;
+  color: #7a8a84;
 }
 
 .plugin-hints div {
@@ -446,7 +446,7 @@ body {
   top: 8%;
   padding: 10px 20px;
   border-radius: 999px;
-  background: rgba(40, 30, 45, 0.82);
+  background: rgba(28, 45, 40, 0.85);
   color: #ffffff;
   font-size: 14px;
   white-space: nowrap;
@@ -500,7 +500,7 @@ body {
 
 .file-picker__name {
   font-size: 12px;
-  color: #8a7f8e;
+  color: #7a8a84;
 }
 
 .file-picker .btn {
