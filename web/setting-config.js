@@ -181,7 +181,7 @@
     if (!pluginDir.value) {
       pluginDir.value = defaultDir;
     }
-    loadPluginDir(defaultDir);
+    loadPluginDir(defaultDir, true);
   }
 
   async function doSave() {
@@ -368,17 +368,17 @@
     }).join('');
   }
 
-  async function loadPluginDir(defaultDir) {
+  async function loadPluginDir(defaultDir, silent) {
     const dir = pluginDir.value.trim() || defaultDir || '';
     if (!dir) {
-      showToast('请填写插件目录');
+      if (!silent) showToast('请填写插件目录');
       return;
     }
     pluginLoadBtn.disabled = true;
     const { ok, data } = await api('/api/setting/plugin/list?dir=' + encodeURIComponent(dir));
     pluginLoadBtn.disabled = false;
     if (!ok) {
-      showToast((data && data.message) || '读取目录失败');
+      if (!silent) showToast((data && data.message) || '读取目录失败');
       return;
     }
     pluginDir.value = data.dir;
