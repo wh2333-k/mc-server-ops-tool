@@ -171,9 +171,16 @@ auth:
 
 所有数据保存在 `bot/data/mc_bot.db`（首次运行自动创建），包含管理员账号、QQ 机器人配置、绑定关系、密码哈希等，不会上传到任何服务器。
 
-## 便携版
+## 下载
 
-如需「免安装 Python」的分发版本（内置运行时），见 GitHub Releases。
+GitHub Releases 提供两种包：
+
+| 文件 | 说明 |
+|---|---|
+| `mc-server-ops-tool-V1.00(portable).zip` | **便携版**（内置 Python 运行时），解压即用 |
+| `mc-server-ops-tool-V1.00(original).zip` | **源码版**（无运行时），需自己安装 Python 与依赖（见「快速开始」） |
+
+> 其他版本号同理：文件名结尾带 `(portable)` 的是便携版，`(original)` 的是源码版。
 
 ## 来源与致谢
 
