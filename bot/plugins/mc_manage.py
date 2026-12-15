@@ -42,8 +42,12 @@ KICK_REASON = "登录端拒绝通过解密申请"
 #   - restrict_chat_setting 的 POST 只设成员级禁言，传 global_rule 会被忽略
 # 因此关闭。若日后换个人QQ机器人框架（NapCat/LLOneBot），可再启用。
 MUTE_ENABLED = False
-# 禁言豁免的成员 openid（少年游）
-MUTE_EXEMPT_OPENIDS = {"YOUR_ADMIN_OPENID"}
+# 禁言豁免的成员 openid（取配置页「机器人设置」里的管理员 openid）
+MUTE_EXEMPT_OPENIDS = {
+    s.strip()
+    for s in (db.config_get("site.bot_superusers", "") or "").split(",")
+    if s.strip()
+}
 MUTE_EXPIRE_DAYS = 30          # 单次禁言时长，QQ API 上限 30 天
 UNMUTE_SECONDS = 60            # 登录申请时解除禁言的时长
 # ============================
