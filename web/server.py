@@ -17,7 +17,9 @@ import os
 import re
 import secrets
 import sqlite3
+import ssl
 import sys
+import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -1155,10 +1157,31 @@ class SiteHandler(SimpleHTTPRequestHandler):
         sys.stdout.flush()
 
 
+def start_https():
+    """若 web/certs/cert.pem 与 key.pem 存在，额外启动一个 HTTPS 端口（默认 8443）。"""
+    cert = os.environ.get("HTTPS_CERT") or str(ROOT / "certs" / "cert.pem")
+    key = os.environ.get("HTTPS_KEY") or str(ROOT / "certs" / "key.pem")
+    if not (Path(cert).is_file() and Path(key).is_file()):
+        return None
+    port = int(os.environ.get("HTTPS_PORT", "8443"))
+    try:
+        https_server = ThreadingHTTPServer((HOST, port), SiteHandler)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(cert, key)
+        https_server.socket = ctx.wrap_socket(https_server.socket, server_side=True)
+    except Exception as e:
+        print(f"[site] HTTPS 启动失败: {e}", flush=True)
+        return None
+    threading.Thread(target=https_server.serve_forever, daemon=True).start()
+    print(f"[site] HTTPS 已启动: https://127.0.0.1:{port}/", flush=True)
+    return https_server
+
+
 def main():
     ensure_tables()
     apply_runtime_config()
     server = ThreadingHTTPServer((HOST, PORT), SiteHandler)
+    start_https()
     print(f"[site] 打开: http://127.0.0.1:{PORT}/login?token=<令牌>")
     print(f"[site] 配置页: http://127.0.0.2:{PORT}/setting （仅本地）")
     print(f"[site] 玩家ID库: {'OK' if Path(SAP_DB).is_file() else '未找到'}")
