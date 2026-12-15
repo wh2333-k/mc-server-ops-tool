@@ -177,10 +177,10 @@ GitHub Releases 提供两种包：
 
 | 文件 | 说明 |
 |---|---|
-| `mc-server-ops-tool-V1.00(portable).zip` | **便携版**（内置 Python 运行时），解压即用 |
-| `mc-server-ops-tool-V1.00(original).zip` | **源码版**（无运行时），需自己安装 Python 与依赖（见「快速开始」） |
+| `mc-server-ops-tool-V1.00.portable.zip` | **便携版**（内置 Python 运行时），解压即用 |
+| `mc-server-ops-tool-V1.00.original.zip` | **源码版**（无运行时），需自己安装 Python 与依赖（见「快速开始」） |
 
-> 其他版本号同理：文件名结尾带 `(portable)` 的是便携版，`(original)` 的是源码版。
+> 其他版本号同理：文件名带 `.portable` 的是便携版，带 `.original` 的是源码版。
 
 ## 来源与致谢
 
