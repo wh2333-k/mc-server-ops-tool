@@ -31,7 +31,7 @@
 pip install nonebot2 nonebot-adapter-qq "nonebot2[httpx]" "nonebot2[fastapi]" mcrcon mcstatus
 ```
 
-2. 双击 `start.bat`（或在项目目录下执行 `py start.py`）
+2. 双击 `start.bat`（或在项目目录下用cmd或PowerShell执行 `py start.py`）
 
 3. 首次启动会打开配置页，按提示完成：
 
