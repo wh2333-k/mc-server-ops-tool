@@ -21,7 +21,7 @@ echo [2/2] 等待启动...
 timeout /t 8 >nul
 echo.
 echo 提示：
-echo  - 测试版连接的是 AppID YOUR_APPID
+echo  - 请确认 AppID / AppSecret 与配置页一致
 echo  - 认证接口监听 8082，测试网页 8899
 echo  - 关闭请运行「关闭机器人.bat」
 echo.

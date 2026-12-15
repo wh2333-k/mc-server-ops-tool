@@ -1,3 +1,4 @@
+import os
 from nonebot import on_command
 from nonebot.adapters.qq import Bot, GroupAtMessageCreateEvent, Message, MessageSegment
 from mcstatus import JavaServer
@@ -5,14 +6,20 @@ from mcstatus import JavaServer
 from . import db
 
 # ========== 配置区 ==========
-SERVER_ADDR = "your-mc-server.example.com"
-SERVER_PORT = 25565
+# MC 服务器地址/端口（在配置页「机器人设置」或数据库 config 表 site.mc_addr / site.mc_port 里填）
+SERVER_ADDR = (db.config_get("site.mc_addr", "") or os.environ.get("MC_SERVER_ADDR", "")).strip()
+SERVER_PORT = int(db.config_get("site.mc_port", "") or os.environ.get("MC_SERVER_PORT", "25565") or 25565)
 QUERY_HOST = "127.0.0.1"
 QUERY_PORT = 25565
 TIMEOUT = 6
-# 腐竹在群内的 member_openid（少年游）
-OWNER_OPENID = "YOUR_ADMIN_OPENID"
-OWNER_NAME = "少年游"
+# 腐竹在群内的 member_openid（取配置页「机器人设置」里的第一个管理员 openid）
+_owner_openids = [
+    s.strip()
+    for s in (db.config_get("site.bot_superusers", "") or "").split(",")
+    if s.strip()
+]
+OWNER_OPENID = _owner_openids[0] if _owner_openids else ""
+OWNER_NAME = "腐竹"
 # ============================
 
 situation_cmd = on_command("服务器还活着吗", priority=5, block=True)
