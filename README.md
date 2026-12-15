@@ -15,7 +15,7 @@
 
 ## 环境要求
 
-- Windows
+- Windows (暂时)
 - Python 3.10+（`py -3` 或 `python` 可用）
 - **自己的 QQ 机器人**：先到 [QQ 开放平台](https://q.qq.com) 注册开发者账号并创建一个机器人，拿到 **AppID / AppSecret**（填到配置页「机器人设置」里）。
 - Minecraft 服务器已安装并配置 [ServerAuthPlatform](https://www.minebbs.com/resources/serverauthplatform-v-app.18344/)（远程认证模式）
@@ -31,7 +31,7 @@
 pip install nonebot2 nonebot-adapter-qq "nonebot2[httpx]" "nonebot2[fastapi]" mcrcon mcstatus
 ```
 
-2. 双击 `启动工具.bat`（或 `python 启动工具.py`）
+2. 双击 `start.bat`（或在项目目录下执行 `py start.py`）
 
 3. 首次启动会打开配置页，按提示完成：
 
@@ -103,24 +103,23 @@ auth:
 
 ### 管理员首次配置
 
-配置页分为四个标签：
+配置页分为五个标签：
 
 | 标签 | 内容 |
 |---|---|
 | 基础设置 | 登录页标题/按钮文字、绑定页提示与 QQ 群号、找回密码开关与时限、背景图上传 |
 | 管理员账户 | 修改管理员账号 / 密码 |
 | 机器人设置 | QQ 机器人 AppID / AppSecret、管理员 openid、SAP 玩家ID库路径、插件 API Key、插件目录 |
+| 找回密码审批 | 禁用机器人时，管理员在此通过 / 拒绝找回密码申请 |
 | 插件设置 | 在线读取并编辑 ServerAuthPlatform 的 `config.yml` |
 
 ### 玩家使用流程
 
-**1. 绑定账号（一次性）**
+**1. 注册（设置密码）**
 
 1. 在游戏内执行 `/remote`（或点击插件提供的登录链接）
 2. 打开网页，进入绑定页，填写游戏 ID 与密码
-3. 网页生成 6 位验证码
-4. 在 QQ 群里 @机器人 发送：`/绑定 <验证码>`（把 `<验证码>` 换成网页上显示的 6 位数字）
-5. 网页显示绑定成功
+3. 提交后注册完成（无需 QQ 验证码），之后用该账号登录
 
 **2. 登录**
 
@@ -131,7 +130,9 @@ auth:
 **3. 找回密码**
 
 1. 网页点「找回密码」，生成审批申请
-2. QQ 群内 @机器人 发送：`/重置通过 <审批码>` 或 `/重置拒绝 <审批码>`
+2. 审批：
+   - 启用机器人：QQ 群内 @机器人 发送 `/重置通过 <审批码>` 或 `/重置拒绝 <审批码>`
+   - 禁用机器人：腐竹在配置页「找回密码审批」里点通过 / 拒绝
 3. 通过后回网页设置新密码
 
 ### QQ 命令
@@ -160,8 +161,8 @@ auth:
 │   ├── plugins/         插件（mc_manage / server_situation / db）
 │   └── .env.prod        驱动配置（QQ 配置在数据库里）
 ├── web/                 网站（登录 / 绑定 / 找回密码 / 配置页）
-├── 启动工具.py          一键启动器
-├── 启动工具.bat
+├── start.py          一键启动器
+├── start.bat
 ├── LICENSE
 └── README.md
 ```
