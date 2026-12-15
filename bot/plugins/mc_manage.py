@@ -650,10 +650,10 @@ async def _unmute_for(bot, seconds: int) -> None:
 
 @driver.on_bot_connect
 async def _on_bot_connect(bot):
-    group_openid = _notify_group_openid()
-    print(f"[禁言] on_bot_connect 已触发 (MUTE_ENABLED={MUTE_ENABLED}, group={group_openid!r})")
     if not MUTE_ENABLED:
         return
+    group_openid = _notify_group_openid()
+    print(f"[禁言] on_bot_connect 已触发 (group={group_openid!r})")
     if not group_openid:
         print("[禁言] 未配置群 openid，跳过启动禁言")
         return
