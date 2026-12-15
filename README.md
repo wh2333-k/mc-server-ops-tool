@@ -59,7 +59,7 @@ pip install nonebot2 nonebot-adapter-qq "nonebot2[httpx]" "nonebot2[fastapi]" mc
 auth:
   mode: remote
   remote:
-    api-url: "http://127.0.0.1:<你自己设的网站端口>"                    # 插件访问网站用
+    api-url: "http://127.0.0.1:<你自己设的网站端口>"                    # 插件访问网站用,同机(推荐)用 127.0.0.1，跨机用内网或公网
     api-key: "换成你自己的密钥"                          # 要和配置页「插件 API Key」一致
     server-id: "server-1"
     poll-interval: 5
@@ -76,9 +76,8 @@ auth:
 
 > 除腐竹本人（在服务器主机上玩）之外，其他玩家都不在服务器那台机器上，所以 `login-url` 必须是公网可达的地址；只写 `127.0.0.1` 的话，玩家点开链接会打不开。 
 > `login-url` 里的 `{token}` 必须保留，插件会把令牌替换进去。
-> **强烈建议使用 HTTPS 域名**（域名一年几到十几块钱）：插件本身也有 `https-only: true` 的强制选项——`api-key`
-> 在请求头里明文传输，等于把认证系统控制权交出去。实在没有域名，可以临时把 `https-only` 关掉。
-> **例外**：网站、机器人、MC 服务器在**同一台机器**时，`api-url` 用 `http://127.0.0.1:<端口>`、`https-only: false` 是安全的（流量不出本机），此时只有 `login-url` 需要公网地址。
+> **同机部署（常规）**：网站、机器人、MC 服务器在同一台机器时，`api-url` 填 `http://127.0.0.1:<端口>`、`https-only: false` 即可——流量走本机回环，不出网卡，安全且不占隧道；只有 `login-url` 需要公网地址。
+> **跨机 / 公网部署**：`api-url` 走公网时必须配 HTTPS 并设 `https-only: true`，否则 `api-key` 明文过网等于交出认证系统控制权。
 > 认证模式：本工具的网站 / 机器人依赖插件的 **remote（Remote 外置登录）接口**。如果你的插件版本还支持 other 模式（local / both 等），可以按需组合，但外置登录这部分必须走到 remote 的 HTTP 接口上。具体以插件文档为准。
 
 ### 3. 在配置页填两项
