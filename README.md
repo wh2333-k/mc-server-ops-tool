@@ -60,10 +60,10 @@ auth:
   mode: remote
   remote:
     api-url: "http://127.0.0.1:<你自己设的网站端口>"                    # 插件访问网站用,同机(推荐)用 127.0.0.1，跨机用内网或公网
-    api-key: "换成你自己的密钥"                          # 要和配置页「插件 API Key」一致
+    api-key: "换成你自己的密钥"                                         # 要和配置页「插件 API Key」一致
     server-id: "server-1"
     poll-interval: 5
-    login-url: "http://你的公网或穿透地址:端口/login?token={token}"   # 玩家浏览器访问用
+    login-url: "http://你的公网或穿透地址:端口/login?token={token}"      # 玩家浏览器访问用
     https-only: false
 ```
 
