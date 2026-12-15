@@ -1,163 +1,435 @@
 # -*- coding: utf-8 -*-
-"""服务器小运营 工具 V1.11 便携版启动器
+"""服务器小运营 工具 V1.00 - 图形启动器（便携版）
 
-同时运行网站与机器人；首次使用引导去配置页。
-自带 Python 运行时（runtime\\python.exe），无需安装 Python。
+一个窗口管理网站与机器人：启动 / 停止 / 状态 / 日志 / 打开配置页。
 """
 import json
+import re
+import os
 import subprocess
 import sys
+import threading
 import time
-import webbrowser
+import tkinter as tk
 from pathlib import Path
+from tkinter import messagebox, scrolledtext
 from urllib.request import urlopen
+import webbrowser
 
-try:
-    sys.stdout.reconfigure(line_buffering=True)
-except Exception:
-    pass
-
-WEB_PORT = 8080
-CONFIG_URL = f"http://127.0.0.2:{WEB_PORT}/setting"
-VERSION = "V1.11"
+VERSION = "V1.00"
+WEB_PORT = 8899
+BOT_PORT = 8082
+CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
 def base_dir() -> Path:
-    """便携版根目录（exe 或脚本所在目录）。"""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent
 
 
+ROOT = base_dir()
+
+
 def find_project_dir() -> Path:
-    base = base_dir()
-    candidates = [base / "app", base / "ceshi", base]
-    for candidate in candidates:
+    for candidate in (ROOT, ROOT / "app", ROOT / "ceshi"):
         if (candidate / "web" / "server.py").is_file() and (candidate / "bot" / "guard_bot.py").is_file():
             return candidate
-    return base / "app"
+    return ROOT
 
 
-def python_cmd() -> list:
-    """优先使用自带的 runtime\\python.exe。"""
-    base = base_dir()
-    bundled = base / "runtime" / "python.exe"
-    if bundled.is_file():
-        return [str(bundled)]
-    if not getattr(sys, "frozen", False):
-        return [sys.executable]
-    for candidate in (["py", "-3"], ["python"]):
+PROJECT = find_project_dir()
+if getattr(sys, "frozen", False):
+    _rt = ROOT / "runtime" / "python.exe"
+    PY = [str(_rt)] if _rt.is_file() else ["py", "-3"]
+else:
+    _exe = Path(sys.executable)
+    if _exe.name.lower() == "pythonw.exe":
+        _console = _exe.with_name("python.exe")
+        PY = [str(_console if _console.exists() else _exe)]
+    else:
+        PY = [str(_exe)]
+
+
+def http_ok(url: str, timeout: float = 1.5):
+    try:
+        with urlopen(url, timeout=timeout) as resp:
+            return resp.status == 200, resp.read().decode("utf-8", "replace")
+    except Exception:
+        return False, ""
+
+
+class LauncherApp:
+    def __init__(self, root: tk.Tk):
+        self.root = root
+        self.site_proc = None
+        self.bot_proc = None
+        self.running = False
+        self.waiting_config = False
+
+        self.web_port_var = tk.StringVar(value=str(WEB_PORT))
+        self.bot_port_var = tk.StringVar(value=str(BOT_PORT))
+        self.use_bot_var = tk.BooleanVar(value=True)
+        self._load_ports()
+
+        root.title(f"服务器小运营 工具 {VERSION}")
+        root.geometry("680x500")
+        root.minsize(620, 430)
+
+        head = tk.Frame(root, padx=16, pady=12)
+        head.pack(fill="x")
+        tk.Label(head, text=f"服务器小运营 工具 {VERSION}", font=("Microsoft YaHei UI", 16, "bold")).pack(anchor="w")
+        tk.Label(head, text=f"项目目录：{PROJECT}", font=("Microsoft YaHei UI", 9), fg="#888").pack(anchor="w")
+
+        status = tk.Frame(root, padx=16)
+        status.pack(fill="x", pady=(0, 8))
+        self.site_dot = tk.Label(status, text="●", fg="#bbb", font=("Microsoft YaHei UI", 14))
+        self.site_dot.grid(row=0, column=0, sticky="w")
+        tk.Label(status, text="网站", font=("Microsoft YaHei UI", 10)).grid(row=0, column=1, sticky="w", padx=(4, 8))
+        self.site_text = tk.Label(status, text="未启动", fg="#888", font=("Microsoft YaHei UI", 10))
+        self.site_text.grid(row=0, column=2, sticky="w")
+        tk.Label(status, text="端口", fg="#666", font=("Microsoft YaHei UI", 9)).grid(row=0, column=3, sticky="w", padx=(24, 4))
+        tk.Entry(status, textvariable=self.web_port_var, width=6, font=("Consolas", 10)).grid(row=0, column=4, sticky="w")
+
+        self.bot_dot = tk.Label(status, text="●", fg="#bbb", font=("Microsoft YaHei UI", 14))
+        self.bot_dot.grid(row=1, column=0, sticky="w")
+        tk.Label(status, text="机器人", font=("Microsoft YaHei UI", 10)).grid(row=1, column=1, sticky="w", padx=(4, 8))
+        self.bot_text = tk.Label(status, text="未启动", fg="#888", font=("Microsoft YaHei UI", 10))
+        self.bot_text.grid(row=1, column=2, sticky="w")
+        tk.Label(status, text="端口", fg="#666", font=("Microsoft YaHei UI", 9)).grid(row=1, column=3, sticky="w", padx=(24, 4))
+        tk.Entry(status, textvariable=self.bot_port_var, width=6, font=("Consolas", 10)).grid(row=1, column=4, sticky="w")
+
+        btns = tk.Frame(root, padx=16, pady=6)
+        btns.pack(fill="x")
+        self.start_btn = tk.Button(btns, text="启动", width=10, command=self.start_all)
+        self.start_btn.pack(side="left")
+        self.stop_btn = tk.Button(btns, text="停止", width=10, command=self.stop_all, state="disabled")
+        self.stop_btn.pack(side="left", padx=8)
+        tk.Button(btns, text="打开配置页", width=12, command=self.open_config).pack(side="left")
+        self.use_bot_chk = tk.Checkbutton(btns, text="启用 QQ 机器人", variable=self.use_bot_var,
+                                          font=("Microsoft YaHei UI", 9))
+        self.use_bot_chk.pack(side="left", padx=(16, 0))
+
+        log_frame = tk.Frame(root, padx=16, pady=6)
+        log_frame.pack(fill="both", expand=True)
+
+        site_col = tk.Frame(log_frame)
+        site_col.pack(side="left", fill="both", expand=True)
+        tk.Label(site_col, text="网站日志", font=("Microsoft YaHei UI", 9), fg="#666").pack(anchor="w")
+        self.site_log = scrolledtext.ScrolledText(site_col, height=14, width=24, font=("Consolas", 9), state="disabled")
+        self.site_log.pack(fill="both", expand=True)
+
+        bot_col = tk.Frame(log_frame)
+        bot_col.pack(side="left", fill="both", expand=True, padx=(8, 0))
+        tk.Label(bot_col, text="机器人日志", font=("Microsoft YaHei UI", 9), fg="#666").pack(anchor="w")
+        self.bot_log = scrolledtext.ScrolledText(bot_col, height=14, width=24, font=("Consolas", 9), state="disabled")
+        self.bot_log.pack(fill="both", expand=True)
+
+        self.hint = tk.Label(root, text="首次使用：点击「启动」，然后在配置页完成设置。", fg="#e8508c",
+                             font=("Microsoft YaHei UI", 9))
+        self.hint.pack(fill="x", padx=16, pady=(0, 10))
+
+        root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.root.after(1000, self.tick)
+
+    # ---------- 日志 ----------
+    BOT_NOISE = (
+        "NoneBot is initializing",
+        "Current Env:",
+        "Legacy project format",
+        "Succeeded to load plugin",
+        "Running NoneBot",
+        "Loaded adapters",
+        "Started server process",
+        "Waiting for application startup",
+        "Application startup complete",
+        "Uvicorn running on",
+        "已注册的API路由",
+        "['GET']",
+        "['POST']",
+        "[重置] 找回密码通知任务已挂起",
+    )
+
+    def append_log(self, text: str, tag: str = "") -> None:
+        widget = self.bot_log if tag == "机器人" else self.site_log
+        widget.configure(state="normal")
+        widget.insert("end", text + "\n")
+        # 每个框最多保留 600 行，超出后删掉最早的 100 行
+        if int(widget.index("end-1c").split(".")[0]) > 600:
+            widget.delete("1.0", "100.0")
+        widget.see("end")
+        widget.configure(state="disabled")
+
+    def pump(self, proc, tag: str = "") -> None:
+        # 轮询产生的健康检查请求不显示在日志里，避免刷屏
+        ignore = ('GET /auth/ping', 'GET /api/setting/status')
+        noise = self.BOT_NOISE if tag == "机器人" else ()
+
+        def run():
+            try:
+                for line in proc.stdout:
+                    if not line:
+                        continue
+                    text = line.rstrip()
+                    if any(marker in text for marker in ignore):
+                        continue
+                    if any(marker in text for marker in noise):
+                        continue
+                    # READY 事件内容太长，简化成一行
+                    ready = re.search(r"QQ (\d+) \| \[EventType\.READY\]", text)
+                    if ready:
+                        prefix = text[:15] if re.match(r"^\d{2}-\d{2} \d{2}:\d{2}:\d{2}", text) else ""
+                        text = (prefix + " QQ " + ready.group(1) + " 已连接（READY）").strip()
+                    stripped = text.strip()
+                    if stripped and set(stripped) <= set("=- "):
+                        continue
+                    self.root.after(0, self.append_log, text, tag)
+            except Exception:
+                pass
+        threading.Thread(target=run, daemon=True).start()
+
+    # ---------- 端口配置 ----------
+    def _ports_file(self) -> Path:
+        return ROOT / "launcher.json"
+
+    def _load_ports(self) -> None:
         try:
-            subprocess.run(candidate + ["--version"], capture_output=True, timeout=5)
-            return candidate
+            data = json.loads(self._ports_file().read_text(encoding="utf-8"))
+            if data.get("web_port"):
+                self.web_port_var.set(str(data["web_port"]))
+            if data.get("bot_port"):
+                self.bot_port_var.set(str(data["bot_port"]))
+            if "use_bot" in data:
+                self.use_bot_var.set(bool(data["use_bot"]))
         except Exception:
-            continue
-    return [sys.executable]
+            pass
 
+    def save_ports(self) -> None:
+        try:
+            self._ports_file().write_text(
+                json.dumps({"web_port": self.web_port_var.get(), "bot_port": self.bot_port_var.get(), "use_bot": bool(self.use_bot_var.get())}, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
 
-def port_in_use(port: int) -> bool:
-    import socket
+    def get_ports(self):
+        try:
+            wp = int(self.web_port_var.get())
+            bp = int(self.bot_port_var.get())
+            if not (1 <= wp <= 65535 and 1 <= bp <= 65535):
+                raise ValueError
+            return wp, bp
+        except Exception:
+            return WEB_PORT, BOT_PORT
 
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.5)
-        return sock.connect_ex(("127.0.0.1", port)) == 0
+    def config_url(self) -> str:
+        wp, _ = self.get_ports()
+        return f"http://127.0.0.2:{wp}/setting"
 
+    # ---------- 控制 ----------
+    def clear_log(self) -> None:
+        for widget in (self.site_log, self.bot_log):
+            widget.configure(state="normal")
+            widget.delete("1.0", "end")
+            widget.configure(state="disabled")
 
-def site_ready() -> bool:
-    try:
-        with urlopen(f"http://127.0.0.1:{WEB_PORT}/auth/ping", timeout=2) as resp:
-            return resp.status == 200
-    except Exception:
-        return False
+    def is_configured_db(self) -> bool:
+        """直接读数据库判断是否已注册管理员（不依赖网站是否启动）。"""
+        db = PROJECT / "bot" / "data" / "mc_bot.db"
+        if not db.is_file():
+            return False
+        import sqlite3
+        try:
+            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            row = con.execute("SELECT value FROM config WHERE key='site.admin_password_hash'").fetchone()
+            con.close()
+            return bool(row and row[0])
+        except Exception:
+            return False
 
+    def start_all(self) -> None:
+        if self.running:
+            return
+        wp, bp = self.get_ports()
+        self.save_ports()
+        for port, name in ((wp, "网站"), (bp, "机器人")):
+            if self.port_busy(port):
+                messagebox.showwarning("端口被占用", f"端口 {port}（{name}）已被占用，可能已有实例在运行。\n请先关闭旧窗口或结束残留进程。")
+                return
+        self.clear_log()
+        self.running = True
+        self.start_btn.configure(state="disabled")
+        self.stop_btn.configure(state="normal")
 
-def initialized() -> bool:
-    try:
-        with urlopen(f"http://127.0.0.1:{WEB_PORT}/api/setting/status", timeout=2) as resp:
-            return bool(json.loads(resp.read().decode("utf-8")).get("initialized"))
-    except Exception:
-        return False
+        if self.is_configured_db():
+            self.append_log("[启动器] 配置已就绪，正在启动…")
+            if self.use_bot_var.get():
+                self.start_bot()
+            else:
+                self.root.after(0, self.set_bot, False, "未启用")
+                self.append_log("[启动器] 机器人已按设置跳过", "机器人")
+            self.start_site()
+        else:
+            if self.use_bot_var.get():
+                self.append_log("[启动器] 尚未配置，先启动网站，配置完成后自动启动机器人…")
+            else:
+                self.append_log("[启动器] 尚未配置，先启动网站（机器人未启用）…")
+            self.start_site()
+            threading.Thread(target=self.wait_config_then_bot, daemon=True).start()
 
+    def start_site(self) -> None:
+        env = os.environ.copy()
+        env["SITE_PORT"] = str(self.get_ports()[0])
+        env["BOT_ENABLED"] = "1" if self.use_bot_var.get() else "0"
+        self.site_proc = subprocess.Popen(
+            PY + ["server.py"], cwd=str(PROJECT / "web"), env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            encoding="utf-8", errors="replace", creationflags=CREATE_NO_WINDOW,
+        )
+        self.pump(self.site_proc, "网站")
+        threading.Thread(target=self.wait_site_ready, daemon=True).start()
 
-def banner(title: str) -> None:
-    print("=" * 52)
-    print(f"  {title}")
-    print("=" * 52)
+    def wait_site_ready(self) -> None:
+        for _ in range(60):
+            ok, _ = http_ok(f"http://127.0.0.1:{self.get_ports()[0]}/auth/ping")
+            if ok:
+                break
+            time.sleep(0.5)
+        else:
+            self.root.after(0, self.append_log, "[启动器] 网站启动失败")
+            self.root.after(0, self.set_site, False, "启动失败")
+            return
+        self.root.after(0, self.set_site, True, "运行中")
+        self.root.after(0, self.append_log, f"[启动器] 网站已启动：http://127.0.0.2:{self.get_ports()[0]}/")
+
+    def wait_config_then_bot(self) -> None:
+        self.waiting_config = True
+        self.root.after(0, self.set_bot, False, "等待配置")
+        self.root.after(0, self.set_hint, "尚未配置：请到配置页注册管理员并填写机器人信息，配置完成后会自动启动机器人。")
+        self.root.after(0, lambda: webbrowser.open(self.config_url()))
+        for _ in range(900):
+            if self.is_initialized():
+                break
+            time.sleep(2)
+        else:
+            self.root.after(0, self.append_log, "[启动器] 等待配置超时")
+            return
+        self.waiting_config = False
+        if not self.use_bot_var.get():
+            self.root.after(0, self.set_bot, False, "未启用")
+            self.root.after(0, self.append_log, "[启动器] 配置已完成（机器人未启用）")
+            return
+        self.root.after(0, self.append_log, "[启动器] 配置已完成，正在启动机器人…", "机器人")
+        self.start_bot()
+
+    def start_bot(self) -> None:
+        self.append_log("[启动器] 正在启动机器人…", "机器人")
+        env = os.environ.copy()
+        env["BOT_PORT"] = str(self.get_ports()[1])
+        self.bot_proc = subprocess.Popen(
+            PY + ["guard_bot.py"], cwd=str(PROJECT / "bot"), env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            encoding="utf-8", errors="replace", creationflags=CREATE_NO_WINDOW,
+        )
+        self.pump(self.bot_proc, "机器人")
+        self.root.after(0, self.set_bot, True, "运行中")
+        self.root.after(0, self.set_hint, "网站与机器人已运行；关闭窗口即全部停止。")
+
+    def stop_all(self) -> None:
+        self.running = False
+        self.waiting_config = False
+        for name, proc in (("机器人", self.bot_proc), ("网站", self.site_proc)):
+            if proc and proc.poll() is None:
+                self.kill_tree(proc.pid)
+                self.append_log(f"[启动器] 已停止{name}", "机器人" if name == "机器人" else "网站")
+        self.bot_proc = None
+        self.site_proc = None
+        self.set_site(False, "未启动")
+        self.set_bot(False, "未启动")
+        self.reset_buttons()
+
+    def kill_tree(self, pid: int) -> None:
+        """结束进程及其子进程（Windows 上杀父进程不会连带子进程）。"""
+        try:
+            if os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/T", "/F", "/PID", str(pid)],
+                    capture_output=True, creationflags=CREATE_NO_WINDOW,
+                )
+            else:
+                os.kill(pid, 15)
+        except Exception:
+            pass
+
+    def reset_buttons(self) -> None:
+        self.running = False
+        self.start_btn.configure(state="normal")
+        self.stop_btn.configure(state="disabled")
+
+    # ---------- 轮询 ----------
+    def tick(self) -> None:
+        ok, _ = http_ok(f"http://127.0.0.1:{self.get_ports()[0]}/auth/ping")
+        if ok and self.running:
+            self.set_site(True, "运行中")
+            if self.bot_proc and self.bot_proc.poll() is None:
+                self.set_bot(True, "运行中")
+        if self.site_proc and self.site_proc.poll() is not None and self.running:
+            self.append_log("[启动器] 网站进程已退出", "网站")
+            self.stop_all()
+        if self.bot_proc and self.bot_proc.poll() is not None and self.running:
+            self.append_log("[启动器] 机器人进程已退出", "机器人")
+        self.root.after(2000, self.tick)
+
+    # ---------- 工具 ----------
+    def port_busy(self, port: int) -> bool:
+        import socket
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(0.4)
+            return s.connect_ex(("127.0.0.1", port)) == 0
+
+    def is_initialized(self) -> bool:
+        ok, body = http_ok(f"http://127.0.0.1:{self.get_ports()[0]}/api/setting/status")
+        if not ok:
+            return False
+        try:
+            return bool(json.loads(body).get("initialized"))
+        except Exception:
+            return False
+
+    def set_site(self, ok: bool, text: str) -> None:
+        self.site_dot.configure(fg="#22a06b" if ok else "#bbb")
+        self.site_text.configure(text=text, fg="#333" if ok else "#888")
+
+    def set_bot(self, ok: bool, text: str) -> None:
+        self.bot_dot.configure(fg="#22a06b" if ok else "#bbb")
+        self.bot_text.configure(text=text, fg="#333" if ok else "#888")
+
+    def set_hint(self, text: str) -> None:
+        self.hint.configure(text=text)
+
+    def open_config(self) -> None:
+        if not self.running:
+            messagebox.showinfo("提示", "请先点击「启动」，再打开配置页。")
+            return
+        webbrowser.open(self.config_url())
+
+    def on_close(self) -> None:
+        if self.running:
+            if not messagebox.askyesno("退出", "确定要关闭吗？网站和机器人会一起停止。"):
+                return
+            self.stop_all()
+        self.root.destroy()
 
 
 def main() -> None:
-    project = find_project_dir()
-    web_dir = project / "web"
-    bot_dir = project / "bot"
-    py = python_cmd()
-
-    banner(f"服务器小运营 工具 {VERSION}")
-    print(f"[启动器] 项目目录：{project}")
-    print(f"[启动器] Python：{py[0]}")
-
-    for port, name in ((WEB_PORT, "网站"), (8081, "机器人")):
-        if port_in_use(port):
-            print(f"[启动器] 端口 {port}（{name}）已被占用，可能已有实例在运行。")
-            print("[启动器] 请先关闭已有窗口/进程，再重新启动。")
-            try:
-                input("按回车退出…")
-            except Exception:
-                pass
-            return
-
-    print("[启动器] 正在启动网站…")
-    site = subprocess.Popen(py + ["server.py"], cwd=str(web_dir))
-    for _ in range(40):
-        if site_ready():
-            break
-        time.sleep(0.5)
-    else:
-        print("[启动器] 网站启动失败，请检查运行环境")
-        return
-
-    print(f"[启动器] 网站已启动：http://127.0.0.2:{WEB_PORT}/")
-
-    if not initialized():
-        print()
-        banner("首次使用，请先完成配置")
-        print(f"  配置页：{CONFIG_URL}")
-        print("  1. 注册管理员账号")
-        print("  2. 填写 QQ 机器人 AppID / AppSecret")
-        print("  3. 可选：填写 Minecraft 插件路径与 API Key")
-        print("  配置完成后，本窗口会自动启动机器人。")
-        print("=" * 52)
-        try:
-            webbrowser.open(CONFIG_URL)
-        except Exception:
-            pass
-        while not initialized():
-            time.sleep(2)
-        print()
-        print("[启动器] 配置已完成，正在启动机器人…")
-    else:
-        print("[启动器] 配置已就绪，正在启动机器人…")
-
-    bot = subprocess.Popen(py + ["guard_bot.py"], cwd=str(bot_dir))
-    print("[启动器] 机器人与网站均已运行，关闭本窗口即停止全部。")
-    print()
-
+    root = tk.Tk()
     try:
-        while True:
-            time.sleep(2)
-            if site.poll() is not None:
-                print("[启动器] 网站进程已退出")
-                break
-            if bot.poll() is not None:
-                print("[启动器] 机器人进程已退出")
-                break
-    except KeyboardInterrupt:
-        print("\n[启动器] 正在停止…")
-    finally:
-        for proc in (bot, site):
-            try:
-                proc.terminate()
-            except Exception:
-                pass
+        root.iconbitmap(default="")
+    except Exception:
+        pass
+    LauncherApp(root)
+    root.mainloop()
 
 
 if __name__ == "__main__":
