@@ -31,6 +31,7 @@
     bind_code_ttl: document.getElementById('bindTTL'),
     reset_enabled: document.getElementById('resetEnabled'),
     reset_ttl: document.getElementById('resetTTL'),
+    public_url: document.getElementById('publicUrl'),
   };
   const saveBtn = document.getElementById('saveBtn');
   const testBtn = document.getElementById('testBtn');
@@ -161,6 +162,7 @@
     fields.bind_code_ttl.value = cfg.bind_code_ttl || '300';
     fields.reset_enabled.checked = cfg.reset_enabled === '1';
     fields.reset_ttl.value = cfg.reset_ttl || '300';
+    fields.public_url.value = cfg.public_url || '';
     botAppid.value = cfg.bot_appid || '';
     botSecret.value = cfg.bot_secret || '';
     botSuperusers.value = cfg.bot_superusers || '';
@@ -205,6 +207,7 @@
       bind_code_ttl: fields.bind_code_ttl.value.trim(),
       reset_enabled: fields.reset_enabled.checked ? '1' : '0',
       reset_ttl: fields.reset_ttl.value.trim(),
+      public_url: fields.public_url.value.trim(),
     };
     saveBtn.disabled = true;
     const { ok, data } = await api('/api/setting/config', {
@@ -281,7 +284,13 @@
     const { ok, data } = await api('/api/setting/review-key');
     const key = (ok && data && data.key) || '';
     reviewKeyInput.value = key;
-    reviewLinkInput.value = key ? (location.origin + '/review?key=' + encodeURIComponent(key)) : '';
+    let base = location.origin;
+    try {
+      const cfgRes = await api('/api/setting/config');
+      const pu = cfgRes.ok && cfgRes.data && cfgRes.data.config && cfgRes.data.config.public_url;
+      if (pu) base = String(pu).trim().replace(/\/+$/, '');
+    } catch (e) { /* 保持 location.origin */ }
+    reviewLinkInput.value = key ? (base + '/review?key=' + encodeURIComponent(key)) : '';
   }
 
   async function changeReviewKey(action) {

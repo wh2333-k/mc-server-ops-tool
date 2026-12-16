@@ -170,6 +170,7 @@ SITE_CONFIG_DEFAULTS = {
     "bind_code_ttl": "300",
     "reset_enabled": "1",
     "reset_ttl": "300",
+    "public_url": "",
     # 机器人 / 插件相关（全部由配置页维护）
     "bot_appid": "",
     "bot_secret": "",
