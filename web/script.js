@@ -1,7 +1,6 @@
 // 登录页交互
 (() => {
-  const testParam = new URLSearchParams(window.location.search).get('test') === '1';
-  const isTest = testParam || !!sessionStorage.getItem('testMode');
+  const isTest = new URLSearchParams(window.location.search).get('test') === '1';
   if (isTest) {
     const testBack = document.getElementById('testBackLink');
     if (testBack) testBack.hidden = false;

@@ -1,6 +1,6 @@
 // 找回密码：发起申请 -> 等待群内审批 -> 设置新密码
 (() => {
-  const isTest = new URLSearchParams(window.location.search).get('test') === '1' || !!sessionStorage.getItem('testMode');
+  const isTest = new URLSearchParams(window.location.search).get('test') === '1';
   if (isTest) {
     const testBack = document.getElementById('testBackLink');
     if (testBack) testBack.hidden = false;

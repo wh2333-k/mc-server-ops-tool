@@ -1,6 +1,6 @@
 // 绑定页交互：设置密码 -> 生成验证码 -> 群内 /绑定 -> 轮询绑定结果
 (() => {
-  const isTest = new URLSearchParams(window.location.search).get('test') === '1' || !!sessionStorage.getItem('testMode');
+  const isTest = new URLSearchParams(window.location.search).get('test') === '1';
   if (isTest) {
     const testBack = document.getElementById('testBackLink');
     if (testBack) testBack.hidden = false;
