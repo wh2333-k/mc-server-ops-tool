@@ -302,8 +302,7 @@ def get_site_config():
     config = dict(SITE_CONFIG_DEFAULTS)
     for key, value in _query_all(BOT_DB, "SELECT key, value FROM config WHERE key LIKE 'site.%'"):
         short = key[len("site."):]
-        if short in config:
-            config[short] = value
+        config[short] = value
     return config
 
 
