@@ -887,6 +887,30 @@ class SiteHandler(SimpleHTTPRequestHandler):
 
 
     # ---------- 找回密码：外部审批（审批口令） ----------
+    def _plugin_public_base(self):
+        """从插件 config.yml 的 login-url 解析公网地址，返回 scheme://host[:port]。"""
+        try:
+            cfg = get_site_config()
+            pdir = (cfg.get("plugin_dir") or PLUGIN_DEFAULT_DIR or "").strip()
+            if not pdir:
+                return ""
+            path = Path(pdir) / "config.yml"
+            if not path.is_file():
+                return ""
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for line in text.splitlines():
+                line = line.strip()
+                if line.startswith("login-url:"):
+                    val = line.split(":", 1)[1].strip()
+                    if val and val[0] in ("'", '"'):
+                        val = val.strip('"').strip("'")
+                    u = urlparse(val)
+                    if u.scheme and u.netloc:
+                        return f"{u.scheme}://{u.netloc}"
+        except Exception:
+            pass
+        return ""
+
     def _review_key_ok(self, key):
         if BOT_ENABLED:
             return False, "机器人已启用，请在 QQ 群内审批"
@@ -900,7 +924,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if not self._admin_guard():
             return
         row = _query_one(BOT_DB, "SELECT value FROM config WHERE key='site.review_key'")
-        return self.send_json(200, {"success": True, "key": row[0] if row else "", "bot_enabled": BOT_ENABLED})
+        return self.send_json(200, {"success": True, "key": row[0] if row else "", "bot_enabled": BOT_ENABLED, "public_base": self._plugin_public_base()})
 
     def handle_setting_review_key_set(self):
         if not self._admin_guard():
