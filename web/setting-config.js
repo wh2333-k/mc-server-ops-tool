@@ -63,6 +63,10 @@
   const resetList = document.getElementById('resetList');
   const resetHint = document.getElementById('resetHint');
   const resetRefreshBtn = document.getElementById('resetRefreshBtn');
+  const reviewKeyInput = document.getElementById('reviewKeyInput');
+  const reviewLinkInput = document.getElementById('reviewLinkInput');
+  const reviewKeyGenBtn = document.getElementById('reviewKeyGenBtn');
+  const reviewKeyClearBtn = document.getElementById('reviewKeyClearBtn');
 
   let toastTimer = 0;
   let currentPlugin = null;
@@ -269,7 +273,28 @@
     navReset.hidden = enabled;
     if (!enabled) {
       loadResetRequests();
+      loadReviewKey();
     }
+  }
+
+  async function loadReviewKey() {
+    const { ok, data } = await api('/api/setting/review-key');
+    const key = (ok && data && data.key) || '';
+    reviewKeyInput.value = key;
+    reviewLinkInput.value = key ? (location.origin + '/review?key=' + encodeURIComponent(key)) : '';
+  }
+
+  async function changeReviewKey(action) {
+    const { ok, data } = await api('/api/setting/review-key', {
+      method: 'POST',
+      body: JSON.stringify({ action: action }),
+    });
+    if (!ok) {
+      showToast((data && data.message) || '操作失败');
+      return;
+    }
+    showToast(action === 'clear' ? '已清除审批口令' : '已生成新的审批口令');
+    loadReviewKey();
   }
 
   async function loadResetRequests() {
@@ -655,6 +680,12 @@
   bgUploadBtn.addEventListener('click', doUploadBackground);
   if (resetRefreshBtn) {
     resetRefreshBtn.addEventListener('click', loadResetRequests);
+  }
+  if (reviewKeyGenBtn) {
+    reviewKeyGenBtn.addEventListener('click', function () { changeReviewKey('generate'); });
+  }
+  if (reviewKeyClearBtn) {
+    reviewKeyClearBtn.addEventListener('click', function () { changeReviewKey('clear'); });
   }
   if (bgPickBtn && bgFile) {
     bgPickBtn.addEventListener('click', function () { bgFile.click(); });

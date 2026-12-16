@@ -540,6 +540,12 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/reset/status":
             self.handle_reset_status(parsed.query)
             return
+        if parsed.path == "/api/review/list":
+            self.handle_review_list(parsed.query)
+            return
+        if parsed.path == "/api/setting/review-key":
+            self.handle_setting_review_key_get()
+            return
         if parsed.path == "/auth/ping":
             self.send_json(200, {"success": True})
             return
@@ -548,6 +554,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path in ("/", "/login"):
             self.path = "/index.html"
+            parsed = urlparse(self.path)
+        if parsed.path == "/review":
+            self.path = "/review.html"
             parsed = urlparse(self.path)
         ext = os.path.splitext(parsed.path)[1].lower()
         if ext not in STATIC_EXTS:
@@ -576,6 +585,12 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/setting/reset-decide":
             self.handle_setting_reset_decide()
+            return
+        if parsed.path == "/api/setting/review-key":
+            self.handle_setting_review_key_set()
+            return
+        if parsed.path == "/api/review/decide":
+            self.handle_review_decide()
             return
         if parsed.path == "/api/setting/admin":
             self.handle_setting_admin_update()
@@ -868,6 +883,96 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if account != stored_account or not verify_password(password, password_hash):
             return self.send_json(401, {"success": False, "message": "账号或密码错误"})
         return self.send_json(200, {"success": True, "token": create_admin_session()})
+
+
+    # ---------- 找回密码：外部审批（审批口令） ----------
+    def _review_key_ok(self, key):
+        if BOT_ENABLED:
+            return False, "机器人已启用，请在 QQ 群内审批"
+        row = _query_one(BOT_DB, "SELECT value FROM config WHERE key='site.review_key'")
+        stored = row[0] if row else ""
+        if not stored or not key or not hmac.compare_digest(str(stored), str(key)):
+            return False, "审批口令无效"
+        return True, ""
+
+    def handle_setting_review_key_get(self):
+        if not self._admin_guard():
+            return
+        row = _query_one(BOT_DB, "SELECT value FROM config WHERE key='site.review_key'")
+        return self.send_json(200, {"success": True, "key": row[0] if row else "", "bot_enabled": BOT_ENABLED})
+
+    def handle_setting_review_key_set(self):
+        if not self._admin_guard():
+            return
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        action = str(body.get("action") or "").strip()
+        if action == "clear":
+            _execute(BOT_DB, "DELETE FROM config WHERE key='site.review_key'")
+            return self.send_json(200, {"success": True, "key": ""})
+        if action == "generate":
+            key = secrets.token_urlsafe(9)
+            _execute(
+                BOT_DB,
+                "INSERT OR REPLACE INTO config(key, value) VALUES('site.review_key', ?)",
+                (key,),
+            )
+            print("[审批] 已生成外部审批口令", flush=True)
+            return self.send_json(200, {"success": True, "key": key})
+        return self.send_json(400, {"success": False, "message": "未知操作"})
+
+    def handle_review_list(self, query):
+        key = (parse_qs(query).get("key") or [""])[0].strip()
+        ok, msg = self._review_key_ok(key)
+        if not ok:
+            return self.send_json(403, {"success": False, "message": msg})
+        rows = _query_all(
+            BOT_DB,
+            "SELECT id, mc_name, status, created_at, expires_at FROM reset_requests "
+            "WHERE status='pending' ORDER BY created_at DESC",
+        )
+        now = int(time.time())
+        items = []
+        for row in rows:
+            items.append({
+                "id": row[0],
+                "mc_name": row[1],
+                "status": row[2],
+                "created_at": row[3],
+                "expires_at": row[4],
+                "expired": int(row[4]) < now,
+                "test": str(row[0]).startswith("TEST-"),
+            })
+        return self.send_json(200, {"success": True, "requests": items})
+
+    def _decide_reset(self, req_id, approve):
+        if not req_id:
+            return 400, {"success": False, "message": "缺少申请编号"}
+        row = lookup_reset_request(req_id)
+        if row is None:
+            return 404, {"success": False, "message": "申请不存在"}
+        if row["status"] != "pending":
+            return 400, {"success": False, "message": "该申请已处理或已失效"}
+        if int(row["expires_at"]) < int(time.time()):
+            expire_reset_request(req_id)
+            return 400, {"success": False, "message": "申请已过期"}
+        status = "approved" if approve else "denied"
+        _execute(BOT_DB, "UPDATE reset_requests SET status=? WHERE id=?", (status, req_id))
+        print(f"[重置] {'外部审批'} {'通过' if approve else '拒绝'}申请 {req_id} 账号: {row['mc_name']}", flush=True)
+        return 200, {"success": True, "status": status}
+
+    def handle_review_decide(self):
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        key = str(body.get("key") or "").strip()
+        ok, msg = self._review_key_ok(key)
+        if not ok:
+            return self.send_json(403, {"success": False, "message": msg})
+        req_id = str(body.get("id") or "").strip()
+        code, payload = self._decide_reset(req_id, bool(body.get("approve")))
+        return self.send_json(code, payload)
 
     def handle_setting_reset_list(self):
         if not self._admin_guard():

@@ -503,3 +503,14 @@ body {
   height: 36px;
   padding: 0 16px;
 }
+
+/* 外部审批口令行 */
+.review-key-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.review-key-row .panel__field {
+  flex: 1;
+}
