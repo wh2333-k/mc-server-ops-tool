@@ -284,14 +284,13 @@
     const { ok, data } = await api('/api/setting/review-key');
     const key = (ok && data && data.key) || '';
     reviewKeyInput.value = key;
-    let base = (data && data.public_base) || '';
-    if (!base) {
-      try {
-        const cfgRes = await api('/api/setting/config');
-        const pu = cfgRes.ok && cfgRes.data && cfgRes.data.config && cfgRes.data.config.public_url;
-        if (pu) base = String(pu).trim();
-      } catch (e) { /* 保持默认 */ }
-    }
+    let base = '';
+    try {
+      const cfgRes = await api('/api/setting/config');
+      const pu = cfgRes.ok && cfgRes.data && cfgRes.data.config && cfgRes.data.config.public_url;
+      if (pu) base = String(pu).trim();
+    } catch (e) { /* 保持默认 */ }
+    if (!base) base = (data && data.public_base) || '';
     base = (base || location.origin).replace(/\/+$/, '');
     reviewLinkInput.value = key ? (base + '/review?key=' + encodeURIComponent(key)) : '';
   }
