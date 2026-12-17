@@ -13,7 +13,7 @@ body {
   overflow: hidden;
   display: grid;
   place-items: center;
-  background: #e9f7f2;
+  background: linear-gradient(135deg, #e9f7f2 0%, #e9e2f2 55%, #f5e9f1 100%);
   font-family: "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif;
 }
 
