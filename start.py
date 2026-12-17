@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""服务器小运营 工具 V1.00 - 图形启动器（便携版）
+"""服务器小运营 工具 V1.01 - 图形启动器（便携版）
 
 一个窗口管理网站与机器人：启动 / 停止 / 状态 / 日志 / 打开配置页。
 """
@@ -16,7 +16,7 @@ from tkinter import messagebox, scrolledtext
 from urllib.request import urlopen
 import webbrowser
 
-VERSION = "V1.00"
+VERSION = "V1.01"
 WEB_PORT = 8899
 BOT_PORT = 8082
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
