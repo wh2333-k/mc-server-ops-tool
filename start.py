@@ -59,6 +59,71 @@ def http_ok(url: str, timeout: float = 1.5):
         return False, ""
 
 
+BG = "#f4faf8"
+TEXT = "#2f3d37"
+MUTED = "#7a8a84"
+GREEN = "#12b886"
+GREEN_DARK = "#0f9d74"
+
+
+class RoundButton(tk.Canvas):
+    """圆角按钮（自绘，tkinter 原生不支持圆角）。"""
+
+    def __init__(self, parent, text, command=None, kind="primary", width=96, height=34):
+        super().__init__(parent, width=width, height=height, bg=BG, highlightthickness=0, bd=0)
+        self.text = text
+        self.command = command
+        self.kind = kind
+        self.enabled = True
+        self.bw = width
+        self.bh = height
+        self.bhover = False
+        self._draw()
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Leave>", self._on_leave)
+        self.bind("<ButtonRelease-1>", self._on_release)
+
+    def set_enabled(self, flag):
+        self.enabled = bool(flag)
+        self._draw()
+
+    def _palette(self):
+        if self.kind == "primary":
+            if not self.enabled:
+                return "#c9e6dd", "#c9e6dd", "#ffffff"
+            fill = "#0f9d74" if self.bhover else "#12b886"
+            return fill, fill, "#ffffff"
+        if not self.enabled:
+            return "#f1f7f5", "#e3ece9", "#b3bfbb"
+        if self.bhover:
+            return "#e8f7f1", "#12b886", "#1f6b57"
+        return "#ffffff", "#cfe8e0", "#2f3d37"
+
+    def _draw(self):
+        self.delete("all")
+        fill, outline, fg = self._palette()
+        r = self.bh / 2
+        pts = [r, 1, self.bw - r, 1, self.bw - 1, self.bh / 2,
+               self.bw - r, self.bh - 1, r, self.bh - 1, 1, self.bh / 2]
+        self.create_polygon(pts, smooth=True, splinesteps=24, fill=fill, outline=outline, width=1.5)
+        self.create_text(self.bw / 2, self.bh / 2, text=self.text, fill=fg,
+                         font=("Microsoft YaHei UI", 10))
+
+    def _on_enter(self, event):
+        if self.enabled:
+            self.bhover = True
+            self.configure(cursor="hand2")
+            self._draw()
+
+    def _on_leave(self, event):
+        self.bhover = False
+        self._draw()
+
+    def _on_release(self, event):
+        if self.enabled and self.command:
+            self.command()
+
+
 class LauncherApp:
     def __init__(self, root: tk.Tk):
         self.root = root
@@ -99,15 +164,17 @@ class LauncherApp:
         tk.Label(status, text="端口", fg="#666", font=("Microsoft YaHei UI", 9)).grid(row=1, column=3, sticky="w", padx=(24, 4))
         tk.Entry(status, textvariable=self.bot_port_var, width=6, font=("Consolas", 10)).grid(row=1, column=4, sticky="w")
 
-        btns = tk.Frame(root, padx=16, pady=6)
+        btns = tk.Frame(root, padx=16, pady=8, bg=BG)
         btns.pack(fill="x")
-        self.start_btn = tk.Button(btns, text="启动", width=10, command=self.start_all)
+        self.start_btn = RoundButton(btns, "启动", self.start_all, "primary")
         self.start_btn.pack(side="left")
-        self.stop_btn = tk.Button(btns, text="停止", width=10, command=self.stop_all, state="disabled")
+        self.stop_btn = RoundButton(btns, "停止", self.stop_all, "ghost")
         self.stop_btn.pack(side="left", padx=8)
-        tk.Button(btns, text="打开配置页", width=12, command=self.open_config).pack(side="left")
+        self.stop_btn.set_enabled(False)
+        RoundButton(btns, "打开配置页", self.open_config, "ghost", width=108).pack(side="left")
         self.use_bot_chk = tk.Checkbutton(btns, text="启用 QQ 机器人", variable=self.use_bot_var,
-                                          font=("Microsoft YaHei UI", 9))
+                                          font=("Microsoft YaHei UI", 9), bg=BG, activebackground=BG,
+                                          selectcolor=BG, highlightthickness=0)
         self.use_bot_chk.pack(side="left", padx=(16, 0))
 
         log_frame = tk.Frame(root, padx=16, pady=6)
@@ -125,12 +192,41 @@ class LauncherApp:
         self.bot_log = scrolledtext.ScrolledText(bot_col, height=14, width=24, font=("Consolas", 9), state="disabled")
         self.bot_log.pack(fill="both", expand=True)
 
-        self.hint = tk.Label(root, text="首次使用：点击「启动」，然后在配置页完成设置。", fg="#e8508c",
+        self.hint = tk.Label(root, text="首次使用：点击「启动」，然后在配置页完成设置。", fg="#0f9d74",
                              font=("Microsoft YaHei UI", 9))
         self.hint.pack(fill="x", padx=16, pady=(0, 10))
 
+        root.configure(bg=BG)
+        self._style_all(root)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.after(1000, self.tick)
+
+    def _style_all(self, widget):
+        cls = widget.winfo_class()
+        if cls in ("Frame", "Label", "Labelframe"):
+            try:
+                widget.configure(bg=BG)
+            except Exception:
+                pass
+        elif cls == "Checkbutton":
+            try:
+                widget.configure(bg=BG, activebackground=BG, selectcolor=BG, highlightthickness=0)
+            except Exception:
+                pass
+        elif cls == "Entry":
+            try:
+                widget.configure(bg="#ffffff", relief="flat", highlightthickness=1,
+                                 highlightbackground="#cfe8e0", highlightcolor="#12b886")
+            except Exception:
+                pass
+        elif cls == "Text":
+            try:
+                widget.configure(bg="#ffffff", fg=TEXT, relief="flat", highlightthickness=1,
+                                 highlightbackground="#e2f0ea")
+            except Exception:
+                pass
+        for child in widget.winfo_children():
+            self._style_all(child)
 
     # ---------- 日志 ----------
     BOT_NOISE = (
@@ -259,8 +355,8 @@ class LauncherApp:
                 return
         self.clear_log()
         self.running = True
-        self.start_btn.configure(state="disabled")
-        self.stop_btn.configure(state="normal")
+        self.start_btn.set_enabled(False)
+        self.stop_btn.set_enabled(True)
 
         if self.is_configured_db():
             self.append_log("[启动器] 配置已就绪，正在启动…")
@@ -364,8 +460,8 @@ class LauncherApp:
 
     def reset_buttons(self) -> None:
         self.running = False
-        self.start_btn.configure(state="normal")
-        self.stop_btn.configure(state="disabled")
+        self.start_btn.set_enabled(True)
+        self.stop_btn.set_enabled(False)
 
     # ---------- 轮询 ----------
     def tick(self) -> None:
