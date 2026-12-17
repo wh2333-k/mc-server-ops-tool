@@ -90,22 +90,26 @@ class RoundButton(tk.Canvas):
     def _palette(self):
         if self.kind == "primary":
             if not self.enabled:
-                return "#c9e6dd", "#c9e6dd", "#ffffff"
-            fill = "#0f9d74" if self.bhover else "#12b886"
+                return "#9ad9c6", "#9ad9c6", "#ffffff"
+            fill = "#17c392" if self.bhover else "#12b886"
             return fill, fill, "#ffffff"
         if not self.enabled:
-            return "#f1f7f5", "#e3ece9", "#b3bfbb"
+            return "#f4f9f7", "#d7e6e1", "#9fb1ab"
         if self.bhover:
-            return "#e8f7f1", "#12b886", "#1f6b57"
-        return "#ffffff", "#cfe8e0", "#2f3d37"
+            return "#ffffff", "#12b886", "#0f9d74"
+        return "#ffffff", "#9fc4ba", "#0f9d74"
 
     def _draw(self):
         self.delete("all")
         fill, outline, fg = self._palette()
-        r = self.bh / 2
-        pts = [r, 1, self.bw - r, 1, self.bw - 1, self.bh / 2,
-               self.bw - r, self.bh - 1, r, self.bh - 1, 1, self.bh / 2]
-        self.create_polygon(pts, smooth=True, splinesteps=24, fill=fill, outline=outline, width=1.5)
+        r = 10
+        x1, y1, x2, y2 = 1, 1, self.bw - 1, self.bh - 1
+        pts = [
+            x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r,
+            x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2,
+            x1, y2, x1, y2 - r, x1, y1 + r, x1, y1,
+        ]
+        self.create_polygon(pts, smooth=True, splinesteps=24, fill=fill, outline=outline, width=1.2)
         self.create_text(self.bw / 2, self.bh / 2, text=self.text, fill=fg,
                          font=("Microsoft YaHei UI", 10))
 
