@@ -306,10 +306,8 @@
         return;
       }
       const apiLocked = !!res.data.api_key_locked;
-      const loginLocked = !!res.data.login_locked;
       const parts = [];
       if (apiLocked) parts.push('插件 API Key 认证已锁定（解除方式：点下方按钮，或重启服务）');
-      if (loginLocked) parts.push('管理员登录已锁定（只能重启服务）');
       const warn = document.getElementById('lockWarn');
       if (!warn) return;
       const row = document.getElementById('lockUnlockRow');
