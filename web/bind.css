@@ -263,3 +263,7 @@ body {
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
 }
+/* hidden 属性优先（防止被 display:block 等覆盖） */
+[hidden] {
+  display: none !important;
+}

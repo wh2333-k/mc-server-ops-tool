@@ -162,7 +162,7 @@ _test_tokens = {}  # token -> expires_at
 SITE_CONFIG_DEFAULTS = {
     "login_title": "登录服务器",
     "login_btn": "登录",
-    "bind_btn": "绑定",
+    "bind_btn": "注册",
     "find_link": "找回密码",
     "bind_join_hint": "绑定需要在 QQ 群内完成",
     "qq_group_id": "",
@@ -623,11 +623,15 @@ class SiteHandler(SimpleHTTPRequestHandler):
         token = (parse_qs(query).get("token") or [""])[0].strip()
         if self.is_test_token(token):
             return self.send_json(
-                200, {"success": True, "username": TEST_USERNAME, "test": True}
+                200, {"success": True, "username": TEST_USERNAME, "test": True, "has_password": False}
             )
         username = lookup_username(token)
         if username:
-            self.send_json(200, {"success": True, "username": username})
+            self.send_json(200, {
+                "success": True,
+                "username": username,
+                "has_password": bool(lookup_password_hash(username)),
+            })
         else:
             self.send_json(404, {"success": False, "message": "玩家信息不存在或令牌无效"})
 
@@ -1198,6 +1202,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
             "qq_group_id": config["qq_group_id"],
             "qq_group_url": config["qq_group_url"],
             "reset_enabled": config["reset_enabled"],
+            "bot_enabled": BOT_ENABLED,
         }
         return self.send_json(200, {"success": True, "config": public})
 
@@ -1251,6 +1256,11 @@ class SiteHandler(SimpleHTTPRequestHandler):
             if self.is_test_token(token):
                 return self.send_json(
                     200, {"success": True, "message": "测试模式：密码已保存（不会写入正式库）"}
+                )
+            if lookup_password_hash(bound):
+                return self.send_json(
+                    400,
+                    {"success": False, "message": "该账号已注册，请直接登录；忘记密码请用「找回密码」"},
                 )
             if not (MIN_PASSWORD <= len(password) <= MAX_PASSWORD):
                 return self.send_json(

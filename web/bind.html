@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>绑定账号</title>
+  <title>注册 · 设置密码</title>
   <link rel="stylesheet" href="bind.css">
 </head>
 <body>
   <div class="stage">
-    <img class="stage__bg" id="bg" alt="" draggable="false">
+    <img class="stage__bg" id="bg" src="/assets/default-bg.jpg" alt="" draggable="false">
 
     <section class="panel">
-      <h1 class="panel__title">绑定账号</h1>
+      <h1 class="panel__title">注册</h1>
 
       <form class="bind-form" id="bindForm" novalidate>
         <label class="panel__label" for="username">用户名</label>
@@ -20,13 +20,19 @@
         <input class="panel__field" type="password" id="password" autocomplete="new-password" placeholder="密码">
         <label class="panel__label" for="confirm">确认密码</label>
         <input class="panel__field" type="password" id="confirm" autocomplete="new-password" placeholder="确认密码">
-        <button class="panel__submit" type="button" id="submitBtn">下一步</button>
+        <button class="panel__submit" type="button" id="submitBtn">注册</button>
         <a class="panel__back" href="/setting" id="testBackLink" hidden>返回配置页</a>
         <a class="panel__back" href="index.html" id="backLink">返回登录</a>
       </form>
 
+      <div class="bind-join" id="noticeStep" hidden>
+        <p class="bind-join__hint" id="noticeHint"></p>
+        <button class="panel__submit" type="button" id="noticeActionBtn" hidden>绑定 QQ</button>
+        <a class="panel__back" href="index.html" id="backLink4">返回登录</a>
+      </div>
+
       <div class="bind-join" id="stepJoin" hidden>
-        <p class="bind-join__hint">绑定需要在 QQ 群内完成</p>
+        <p class="bind-join__hint">QQ 绑定需要在 QQ 群内完成</p>
         <p class="bind-join__note">请先加入群聊，加入后点击「继续」</p>
         <p class="bind-join__id">群号：—</p>
         <button class="panel__submit" type="button" id="joinBtn">加入 QQ 群</button>

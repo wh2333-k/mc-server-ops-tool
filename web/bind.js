@@ -19,6 +19,10 @@
   const backLink = document.getElementById('backLink');
   const backLink2 = document.getElementById('backLink2');
   const stepJoin = document.getElementById('stepJoin');
+  const noticeStep = document.getElementById('noticeStep');
+  const noticeHint = document.getElementById('noticeHint');
+  const noticeActionBtn = document.getElementById('noticeActionBtn');
+  const backLink4 = document.getElementById('backLink4');
   const joinBtn = document.getElementById('joinBtn');
   const joinedBtn = document.getElementById('joinedBtn');
   const toast = document.getElementById('toast');
@@ -94,6 +98,7 @@
           hint.textContent = cfg.bind_join_hint;
         }
       }
+      botEnabled = !!cfg.bot_enabled;
     } catch (error) {
       // 保持默认
     }
@@ -110,6 +115,8 @@
       const data = await resp.json();
       if (data && data.success && data.username) {
         username.value = data.username;
+        hasPassword = !!data.has_password;
+        enterPage();
       } else {
         showToast('未找到该令牌对应的玩家');
       }
@@ -171,6 +178,58 @@
   // 加群链接（双端通用：手机/电脑浏览器都能打开加群页）
   let QQ_GROUP_ID = '';
   let QQ_GROUP_URL = '';
+  let botEnabled = false;
+  let hasPassword = false;
+
+  function showNotice(text, actionText) {
+    bindForm.hidden = true;
+    stepJoin.hidden = true;
+    codeStep.hidden = true;
+    noticeStep.hidden = false;
+    noticeHint.textContent = text;
+    if (actionText) {
+      noticeActionBtn.hidden = false;
+      noticeActionBtn.textContent = actionText;
+    } else {
+      noticeActionBtn.hidden = true;
+    }
+  }
+
+  function enterPage() {
+    if (!token) {
+      return;
+    }
+    if (hasPassword) {
+      if (botEnabled) {
+        showNotice('该账号已注册。如尚未绑定 QQ，可绑定后接收登录确认。', '绑定 QQ');
+      } else {
+        showNotice('该账号已注册，请返回登录。忘记密码请用「找回密码」。', '');
+      }
+    }
+  }
+
+  async function startQqBind() {
+    if (!token) {
+      showToast('请通过游戏内的链接打开此页面');
+      return;
+    }
+    const uname = username.value.trim();
+    if (!uname) {
+      showToast('未读取到用户名');
+      return;
+    }
+    showToast('正在生成验证码…');
+    const generated = await postJson('/api/bind-code', {
+      token: token,
+      username: uname,
+    });
+    if (!generated.ok) {
+      showToast((generated.data && generated.data.message) || '验证码生成失败');
+      return;
+    }
+    noticeStep.hidden = true;
+    showJoin(generated.data.code);
+  }
 
   function showJoin(code) {
     pendingCode = code;
@@ -221,8 +280,13 @@
       return;
     }
 
-    // 注册不再强制绑定 QQ 群（跳过验证码步骤）
     submitBtn.disabled = false;
+    if (botEnabled) {
+      showToast('密码已保存，注册成功；接下来绑定 QQ', 3000);
+      startQqBind();
+      return;
+    }
+    // 未启用机器人：注册完成，直接返回登录
     bindForm.hidden = true;
     codeStep.classList.add('is-done');
     document.getElementById('codeLabel').hidden = true;
@@ -251,6 +315,7 @@
   });
 
   submitBtn.addEventListener('click', submit);
+  noticeActionBtn.addEventListener('click', startQqBind);
   confirm.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       submit();
@@ -265,7 +330,9 @@
   if (backLink3) {
     backLink3.href = backUrl;
   }
+  if (backLink4) {
+    backLink4.href = backUrl;
+  }
   loadRandomBackground();
-  applyConfig();
-  loadPlayerId();
+  applyConfig().then(loadPlayerId);
 })();
