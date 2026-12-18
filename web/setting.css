@@ -343,7 +343,7 @@ body {
 }
 
 .btn--primary {
-  background: linear-gradient(135deg, #20c997, #12b886);
+  background: linear-gradient(135deg, var(--theme-light), var(--theme));
   color: #ffffff;
   box-shadow: 0 8px 18px rgba(18, 184, 134, 0.28);
 }
@@ -354,7 +354,7 @@ body {
 
 .btn--ghost {
   background: #ffffff;
-  color: #0f9d74;
+  color: var(--theme-dark);
   border: 1px solid #b8e8da;
 }
 
@@ -609,4 +609,11 @@ body {
 /* hidden 属性优先（防止被 .nav__item 等 display 覆盖） */
 [hidden] {
   display: none !important;
+}
+
+/* 主题色变量（默认青绿） */
+:root {
+  --theme: #12b886;
+  --theme-dark: #0f9d74;
+  --theme-light: #20c997;
 }

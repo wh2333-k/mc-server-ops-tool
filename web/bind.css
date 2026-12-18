@@ -98,7 +98,7 @@ body {
   margin-top: 18px;
   border: 0;
   border-radius: 10px;
-  background: #12b886;
+  background: var(--theme);
   color: #ffffff;
   font-family: inherit;
   font-size: 15px;
@@ -127,7 +127,7 @@ body {
   border: 1px solid rgba(130, 170, 160, 0.5);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.9);
-  color: #0f9d74;
+  color: var(--theme-dark);
   font-family: inherit;
   font-size: 15px;
   cursor: pointer;
@@ -266,4 +266,11 @@ body {
 /* hidden 属性优先（防止被 display:block 等覆盖） */
 [hidden] {
   display: none !important;
+}
+
+/* 主题色变量（默认青绿） */
+:root {
+  --theme: #12b886;
+  --theme-dark: #0f9d74;
+  --theme-light: #20c997;
 }

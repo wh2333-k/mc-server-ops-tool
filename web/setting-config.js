@@ -1,3 +1,34 @@
+/* 主题色（按钮） */
+function applyTheme(hex) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(String(hex || ''))) return;
+  var n = parseInt(hex.slice(1), 16);
+  var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  function mix(c, t, a) { return Math.round(c + (t - c) * a); }
+  function h2(v) { return v.toString(16).padStart(2, '0'); }
+  var dark = '#' + h2(mix(r, 0, 0.18)) + h2(mix(g, 0, 0.18)) + h2(mix(b, 0, 0.18));
+  var light = '#' + h2(mix(r, 255, 0.18)) + h2(mix(g, 255, 0.18)) + h2(mix(b, 255, 0.18));
+  var st = document.documentElement.style;
+  st.setProperty('--theme', hex);
+  st.setProperty('--theme-dark', dark);
+  st.setProperty('--theme-light', light);
+}
+(function () {
+  try {
+    fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      var c = d && d.config;
+      if (c && c.theme_color) applyTheme(c.theme_color);
+    }).catch(function () {});
+  } catch (e) {}
+  function bind() {
+    var el = document.getElementById('themeColor');
+    if (el && !el.__themeBound) {
+      el.__themeBound = true;
+      el.addEventListener('change', function () { applyTheme(el.value); });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();
+})();
+
 // 配置页：需要先登录（adminToken），未登录自动跳回入口页
 (() => {
   const adminToken = sessionStorage.getItem('adminToken') || '';
@@ -32,6 +63,7 @@
     reset_enabled: document.getElementById('resetEnabled'),
     reset_ttl: document.getElementById('resetTTL'),
     public_url: document.getElementById('publicUrl'),
+    theme_color: document.getElementById('themeColor'),
   };
   const saveBtn = document.getElementById('saveBtn');
   const testBtn = document.getElementById('testBtn');
@@ -163,6 +195,8 @@
     fields.reset_enabled.checked = cfg.reset_enabled === '1';
     fields.reset_ttl.value = cfg.reset_ttl || '300';
     fields.public_url.value = cfg.public_url || '';
+    fields.theme_color.value = cfg.theme_color || '#12b886';
+    applyTheme(cfg.theme_color || '#12b886');
     botAppid.value = cfg.bot_appid || '';
     botSecret.value = cfg.bot_secret || '';
     botSuperusers.value = cfg.bot_superusers || '';
@@ -211,6 +245,7 @@
       reset_enabled: fields.reset_enabled.checked ? '1' : '0',
       reset_ttl: fields.reset_ttl.value.trim(),
       public_url: fields.public_url.value.trim(),
+      theme_color: fields.theme_color.value,
     };
     saveBtn.disabled = true;
     const { ok, data } = await api('/api/setting/config', {

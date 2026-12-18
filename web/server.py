@@ -200,6 +200,7 @@ SITE_CONFIG_DEFAULTS = {
     "reset_enabled": "1",
     "reset_ttl": "300",
     "public_url": "",
+    "theme_color": "#12b886",
     # 机器人 / 插件相关（全部由配置页维护）
     "bot_appid": "",
     "bot_secret": "",
@@ -994,6 +995,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
             "initialized": bool(password_hash),
             "account": account or DEFAULT_ADMIN_ACCOUNT,
             "bot_enabled": BOT_ENABLED,
+            "theme_color": get_site_config().get("theme_color", "#12b886"),
             "api_key_locked": _api_key_lock_until > time.time(),
             "login_locked": any(_login_lock_remain(k) > 0 for k in list(_login_failures)),
             "login_lock_remain": max((_login_lock_remain(k) for k in list(_login_failures)), default=0),
@@ -1227,6 +1229,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
             value = str(value).strip()
             if len(value) > 300:
                 return self.send_json(400, {"success": False, "message": f"{key} 内容过长"})
+            if key == "theme_color" and value not in ("#12b886", "#3b82f6", "#8b5cf6", "#ec4899", "#f97316", "#ef4444"):
+                return self.send_json(400, {"success": False, "message": "不支持的配色"})
             if key in ("bind_code_ttl", "reset_ttl"):
                 try:
                     number = int(value)
@@ -1369,6 +1373,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
             "qq_group_id": config["qq_group_id"],
             "qq_group_url": config["qq_group_url"],
             "reset_enabled": config["reset_enabled"],
+            "theme_color": config.get("theme_color", "#12b886"),
             "bot_enabled": BOT_ENABLED,
         }
         return self.send_json(200, {"success": True, "config": public})

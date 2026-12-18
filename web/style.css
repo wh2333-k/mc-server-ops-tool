@@ -131,7 +131,7 @@ body {
 }
 
 .panel__btn--login {
-  background: #12b886;
+  background: var(--theme);
   color: #ffffff;
 }
 
@@ -145,7 +145,7 @@ body {
 
 .panel__btn--bind {
   background: rgba(255, 255, 255, 0.9);
-  color: #0f9d74;
+  color: var(--theme-dark);
   border: 1px solid rgba(130, 170, 160, 0.5);
 }
 
@@ -224,4 +224,11 @@ body {
 
 .review-item .panel__actions {
   margin: 0;
+}
+
+/* 主题色变量（默认青绿） */
+:root {
+  --theme: #12b886;
+  --theme-dark: #0f9d74;
+  --theme-light: #20c997;
 }
