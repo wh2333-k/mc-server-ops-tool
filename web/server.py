@@ -34,6 +34,34 @@ BOT_DB = os.environ.get(
 )
 HOST = os.environ.get("SITE_HOST", "0.0.0.0")
 PORT = int(os.environ.get("SITE_PORT", "8080"))
+APP_VERSION = "V1.01"
+GITHUB_REPO = "wh2333-k/mc-server-ops-tool"
+_update_cache = {"ts": 0.0, "data": None}
+
+
+def _ver_tuple(text):
+    nums = re.findall(r"\d+", str(text or ""))
+    return tuple(int(n) for n in nums[:3]) if nums else (0,)
+
+
+def fetch_latest_release():
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
+        headers={"User-Agent": "mc-server-ops-tool", "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(req, timeout=6) as resp:
+        payload = json.loads(resp.read().decode("utf-8", "replace"))
+    tag = str(payload.get("tag_name") or payload.get("name") or "").strip()
+    body = str(payload.get("body") or "").strip()
+    url = str(payload.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases")
+    return {
+        "current": APP_VERSION,
+        "latest": tag,
+        "body": body,
+        "url": url,
+        "has_update": bool(tag) and _ver_tuple(tag) > _ver_tuple(APP_VERSION),
+    }
+
 
 # 仅允许这些静态资源被公开访问（源码、脚本、数据库等一律拒绝）
 STATIC_EXTS = {

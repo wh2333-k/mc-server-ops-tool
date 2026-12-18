@@ -605,3 +605,8 @@ body {
   padding: 10px 12px;
   margin-bottom: 16px;
 }
+
+/* hidden 属性优先（防止被 .nav__item 等 display 覆盖） */
+[hidden] {
+  display: none !important;
+}
