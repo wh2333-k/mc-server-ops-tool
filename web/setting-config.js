@@ -193,6 +193,8 @@
     }
     loadPluginDir(defaultDir, true);
     setupResetReview();
+    checkLockStatus();
+    if (!window.__lockPoll) { window.__lockPoll = setInterval(checkLockStatus, 3000); }
   }
 
   async function doSave() {
@@ -265,6 +267,61 @@
     } finally {
       bgUploadBtn.disabled = false;
     }
+  }
+
+  async function checkLockStatus() {
+    const unlockBtn = document.getElementById('unlockBtn');
+    if (unlockBtn && !window.__unlockBound) {
+      window.__unlockBound = true;
+      unlockBtn.addEventListener('click', function () {
+        const m = document.getElementById('unlockModal');
+        if (m) m.hidden = false;
+      });
+      const unlockCancelBtn = document.getElementById('unlockCancelBtn');
+      const unlockConfirmBtn = document.getElementById('unlockConfirmBtn');
+      if (unlockCancelBtn) {
+        unlockCancelBtn.addEventListener('click', function () {
+          const m = document.getElementById('unlockModal');
+          if (m) m.hidden = true;
+        });
+      }
+      if (unlockConfirmBtn) {
+        unlockConfirmBtn.addEventListener('click', function () {
+          api('/api/setting/unlock', { method: 'POST' }).then(function (res) {
+            const m = document.getElementById('unlockModal');
+            if (!res.ok) {
+              showToast((res.data && res.data.message) || '解除失败');
+              return;
+            }
+            if (m) m.hidden = true;
+            showToast('已解除锁定');
+            checkLockStatus();
+          });
+        });
+      }
+    }
+    try {
+      const res = await api('/api/setting/status');
+      if (!res.ok || !res.data) {
+        return;
+      }
+      const apiLocked = !!res.data.api_key_locked;
+      const loginLocked = !!res.data.login_locked;
+      const parts = [];
+      if (apiLocked) parts.push('插件 API Key 认证已锁定（解除方式：点下方按钮，或重启服务）');
+      if (loginLocked) parts.push('管理员登录已锁定（只能重启服务）');
+      const warn = document.getElementById('lockWarn');
+      if (!warn) return;
+      const row = document.getElementById('lockUnlockRow');
+      if (parts.length) {
+        warn.hidden = false;
+        warn.textContent = '⚠ 安全告警：' + parts.join('；');
+        if (row) row.hidden = !apiLocked;
+      } else {
+        warn.hidden = true;
+        if (row) row.hidden = true;
+      }
+    } catch (e) { /* 忽略 */ }
   }
 
   async function setupResetReview() {

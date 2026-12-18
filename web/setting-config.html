@@ -49,6 +49,11 @@
         <h1 class="topbar__title" id="pageTitle">基础设置</h1>
       </header>
 
+      <div class="lock-warn" id="lockWarn" hidden></div>
+      <div class="lock-unlock-row" id="lockUnlockRow" hidden>
+        <button class="btn btn--ghost" type="button" id="unlockBtn">解除锁定</button>
+      </div>
+
       <div class="content">
         <!-- 基础设置 -->
         <section class="tab-panel card" id="tab-basic">
@@ -187,6 +192,17 @@
       </div>
     </main>
   </div>
+
+    <div class="modal-mask" id="unlockModal" hidden>
+      <div class="modal">
+        <div class="modal__title">⚠ 解除安全锁定</div>
+        <p class="modal__text">解除后，插件 API Key 的失败锁定会被清除，针对它的暴力尝试将重新可以开始。确定要解除吗？</p>
+        <div class="modal__actions">
+          <button class="btn btn--ghost" type="button" id="unlockCancelBtn">取消</button>
+          <button class="btn btn--primary" type="button" id="unlockConfirmBtn">确认解除</button>
+        </div>
+      </div>
+    </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/setting-config.js"></script>

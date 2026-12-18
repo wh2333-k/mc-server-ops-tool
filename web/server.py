@@ -199,6 +199,8 @@ def _login_lock_remain(key):
     rec = _login_failures.get(key)
     if not rec:
         return 0
+    if rec.get("permanent"):
+        return -1
     until = rec.get("until", 0)
     if until > time.time():
         return int(until - time.time()) + 1
@@ -212,8 +214,9 @@ def _login_record_fail(key):
     rec["count"] = int(rec.get("count", 0)) + 1
     rec["total"] = int(rec.get("total", 0)) + 1
     if rec["total"] >= LOGIN_TOTAL_MAX_FAILS:
-        # 累计失败过多：自动锁定 24 小时
-        rec["until"] = max(rec.get("until", 0), time.time() + LOGIN_TOTAL_LOCK_SECONDS)
+        # 累计失败过多：锁定直到服务重启
+        rec["permanent"] = True
+        rec["until"] = 0
     elif rec["count"] >= LOGIN_MAX_FAILS:
         strikes = int(rec.get("strikes", 0))
         lock = min(LOGIN_LOCK_BASE * (strikes + 1), LOGIN_LOCK_MAX)
@@ -634,6 +637,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/setting/review-key":
             self.handle_setting_review_key_set()
             return
+        if parsed.path == "/api/setting/unlock":
+            self.handle_setting_unlock()
+            return
         if parsed.path == "/api/review/decide":
             self.handle_review_decide()
             return
@@ -739,8 +745,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return True
         _api_key_fail_count += 1
         if _api_key_fail_count >= API_KEY_MAX_FAILS:
-            _api_key_lock_until = now + API_KEY_LOCK_SECONDS
-            print("[site] API Key 失败次数过多，已锁定 24 小时", flush=True)
+            _api_key_lock_until = float("inf")
+            print("[site] API Key 失败次数过多，已锁定（需重启服务后解除）", flush=True)
         return False
 
     def handle_auth_request(self):
@@ -912,7 +918,18 @@ class SiteHandler(SimpleHTTPRequestHandler):
             "initialized": bool(password_hash),
             "account": account or DEFAULT_ADMIN_ACCOUNT,
             "bot_enabled": BOT_ENABLED,
+            "api_key_locked": _api_key_lock_until > time.time(),
+            "login_locked": any(r.get("permanent") for r in _login_failures.values()),
         })
+
+    def handle_setting_unlock(self):
+        if not self._admin_guard():
+            return
+        global _api_key_fail_count, _api_key_lock_until
+        _api_key_fail_count = 0
+        _api_key_lock_until = 0.0
+        print("[site] 已手动解除 API Key 锁定", flush=True)
+        return self.send_json(200, {"success": True})
 
     def handle_setting_init(self):
         if not self._setting_guard():
@@ -949,6 +966,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
         key = f"{self.client_address[0]}|{account.lower()}"
         remain = _login_lock_remain(key)
         if remain:
+            if remain < 0:
+                return self.send_json(429, {"success": False, "message": "登录已锁定（在配置页解除，或重启服务）"})
             return self.send_json(429, {"success": False, "message": f"失败次数过多，请 {remain} 秒后再试"})
         if account != stored_account or not verify_password(password, password_hash):
             _login_record_fail(key)

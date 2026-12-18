@@ -199,6 +199,10 @@ class LauncherApp:
         self.hint = tk.Label(root, text="首次使用：点击「启动」，然后在配置页完成设置。", fg="#0f9d74",
                              font=("Microsoft YaHei UI", 9))
         self.hint.pack(fill="x", padx=16, pady=(0, 10))
+        self.lock_warn = tk.Label(root, text="", fg="#d32f2f", bg=BG, font=("Microsoft YaHei UI", 10, "bold"))
+        self._lock_warn_on = False
+        self._lock_blink_job = None
+        self._lock_blink_phase = False
 
         root.configure(bg=BG)
         self._style_all(root)
@@ -468,8 +472,49 @@ class LauncherApp:
         self.stop_btn.set_enabled(False)
 
     # ---------- 轮询 ----------
+    def _refresh_lock_warning(self) -> None:
+        ok, body = http_ok(f"http://127.0.0.1:{self.get_ports()[0]}/api/setting/status")
+        api_locked = False
+        login_locked = False
+        if ok:
+            try:
+                data = json.loads(body)
+                api_locked = bool(data.get("api_key_locked"))
+                login_locked = bool(data.get("login_locked"))
+            except Exception:
+                pass
+        parts = []
+        if api_locked:
+            parts.append("API Key 认证已锁定（可在配置页解除）")
+        if login_locked:
+            parts.append("管理员登录已锁定（需重启服务）")
+        self._set_lock_warning(bool(parts), "⚠ 安全告警：" + "；".join(parts))
+
+    def _set_lock_warning(self, locked: bool, text: str = "") -> None:
+        if locked == self._lock_warn_on:
+            return
+        self._lock_warn_on = locked
+        if locked:
+            self.lock_warn.configure(text=text or "⚠ 安全告警")
+            self.lock_warn.pack(fill="x", padx=16, pady=(0, 6))
+            self._blink_lock()
+        else:
+            if self._lock_blink_job is not None:
+                try:
+                    self.root.after_cancel(self._lock_blink_job)
+                except Exception:
+                    pass
+                self._lock_blink_job = None
+            self.lock_warn.pack_forget()
+
+    def _blink_lock(self) -> None:
+        self._lock_blink_phase = not self._lock_blink_phase
+        self.lock_warn.configure(fg="#d32f2f" if self._lock_blink_phase else "#f9a825")
+        self._lock_blink_job = self.root.after(500, self._blink_lock)
+
     def tick(self) -> None:
         ok, _ = http_ok(f"http://127.0.0.1:{self.get_ports()[0]}/auth/ping")
+        self._refresh_lock_warning()
         if ok and self.running:
             self.set_site(True, "运行中")
             if self.bot_proc and self.bot_proc.poll() is None:

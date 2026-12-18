@@ -16,6 +16,28 @@
   let toastTimer = 0;
   let adminToken = sessionStorage.getItem('adminToken') || '';
 
+  async function checkLockStatus() {
+    try {
+      const resp = await fetch('/api/setting/status', { cache: 'no-store' });
+      const data = await resp.json();
+      const warn = document.getElementById('lockWarn');
+      if (!warn) return;
+      const apiLocked = !!(data && data.api_key_locked);
+      const loginLocked = !!(data && data.login_locked);
+      const parts = [];
+      if (apiLocked) parts.push('插件 API Key 认证已锁定（可在配置页解除，或重启服务）');
+      if (loginLocked) parts.push('管理员登录已锁定（只能重启服务）');
+      if (parts.length) {
+        warn.hidden = false;
+        warn.textContent = '⚠ 安全告警：' + parts.join('；');
+      } else {
+        warn.hidden = true;
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+  checkLockStatus();
+  setInterval(checkLockStatus, 3000);
+
   function showToast(message, duration = 2400) {
     toast.textContent = message;
     toast.classList.add('is-visible');
