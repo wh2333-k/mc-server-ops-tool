@@ -189,6 +189,11 @@ LOGIN_LOCK_MAX = 3600
 LOGIN_TOTAL_MAX_FAILS = 300
 LOGIN_TOTAL_LOCK_SECONDS = 86400
 
+_api_key_fail_count = 0
+_api_key_lock_until = 0.0
+API_KEY_MAX_FAILS = 300
+API_KEY_LOCK_SECONDS = 86400
+
 
 def _login_lock_remain(key):
     rec = _login_failures.get(key)
@@ -723,8 +728,20 @@ class SiteHandler(SimpleHTTPRequestHandler):
         return self.is_local_request()
 
     def check_api_key(self):
+        global _api_key_fail_count, _api_key_lock_until
+        now = time.time()
+        if _api_key_lock_until > now:
+            return False
         auth = self.headers.get("Authorization", "")
-        return auth == "Bearer " + SAP_API_KEY
+        provided = auth[len("Bearer "):].strip() if auth.startswith("Bearer ") else ""
+        expected = (SAP_API_KEY or "").strip()
+        if expected and provided and hmac.compare_digest(provided, expected):
+            return True
+        _api_key_fail_count += 1
+        if _api_key_fail_count >= API_KEY_MAX_FAILS:
+            _api_key_lock_until = now + API_KEY_LOCK_SECONDS
+            print("[site] API Key 失败次数过多，已锁定 24 小时", flush=True)
+        return False
 
     def handle_auth_request(self):
         if not self.check_api_key():
