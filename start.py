@@ -205,7 +205,6 @@ class LauncherApp:
         self.stop_btn.pack(side="left", padx=8)
         self.stop_btn.set_enabled(False)
         RoundButton(btns, "打开配置页", self.open_config, "ghost", width=108).pack(side="left")
-        RoundButton(btns, "检查更新", self.manual_check_update, "ghost", width=96).pack(side="left", padx=8)
         self.use_bot_chk = tk.Checkbutton(btns, text="启用 QQ 机器人", variable=self.use_bot_var,
                                           font=("Microsoft YaHei UI", 9), bg=BG, activebackground=BG,
                                           selectcolor=BG, highlightthickness=0)

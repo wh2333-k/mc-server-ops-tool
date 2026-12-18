@@ -580,3 +580,28 @@ body {
   justify-content: flex-end;
   gap: 10px;
 }
+
+/* 更新提示弹窗 */
+.modal--wide {
+  width: 520px;
+}
+
+.modal__version {
+  font-size: 12px;
+  color: #666;
+  margin-bottom: 8px;
+}
+
+.modal__body {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: #33413b;
+  background: #f6fbf9;
+  border: 1px solid #e2f0ea;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+}

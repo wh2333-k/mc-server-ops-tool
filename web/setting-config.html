@@ -39,6 +39,7 @@
       </nav>
 
       <div class="sidebar__footer">
+        <a class="logout" id="updateCheckBtn" href="#">检查更新</a>
         <a class="logout" id="logoutLink" href="#">退出登录</a>
       </div>
     </aside>
@@ -200,6 +201,18 @@
         <div class="modal__actions">
           <button class="btn btn--ghost" type="button" id="unlockCancelBtn">取消</button>
           <button class="btn btn--primary" type="button" id="unlockConfirmBtn">确认解除</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-mask" id="updateModal" hidden>
+      <div class="modal modal--wide">
+        <div class="modal__title" id="updateTitle" style="color:#0f9d74;">发现新版本</div>
+        <div class="modal__version" id="updateVersion"></div>
+        <div class="modal__body" id="updateBody"></div>
+        <div class="modal__actions">
+          <button class="btn btn--primary" type="button" id="updateOpenBtn">打开 GitHub Release</button>
+          <button class="btn btn--ghost" type="button" id="updateCloseBtn">关闭</button>
         </div>
       </div>
     </div>

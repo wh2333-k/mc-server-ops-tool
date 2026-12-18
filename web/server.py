@@ -21,6 +21,7 @@ import ssl
 import sys
 import threading
 import time
+import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -549,6 +550,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/setting/status":
             self.handle_setting_status()
             return
+        if parsed.path == "/api/setting/update-check":
+            self.handle_update_check()
+            return
         if parsed.path == "/api/setting/config":
             self.handle_setting_config_get()
             return
@@ -899,6 +903,20 @@ class SiteHandler(SimpleHTTPRequestHandler):
             self.send_json(401, {"success": False, "message": "未登录或会话已过期"})
             return False
         return True
+
+    def handle_update_check(self):
+        if not self._admin_guard():
+            return
+        now = time.time()
+        data = _update_cache["data"]
+        if data is None or now - _update_cache["ts"] >= 60:
+            try:
+                data = fetch_latest_release()
+            except Exception:
+                return self.send_json(502, {"success": False, "message": "检查更新失败，请检查网络后重试"})
+            _update_cache["ts"] = time.time()
+            _update_cache["data"] = data
+        return self.send_json(200, {"success": True, **data})
 
     def handle_setting_status(self):
         if not self._setting_guard():

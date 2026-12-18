@@ -194,6 +194,7 @@
     loadPluginDir(defaultDir, true);
     setupResetReview();
     checkLockStatus();
+    bindUpdateCheck();
     if (!window.__lockPoll) { window.__lockPoll = setInterval(checkLockStatus, 3000); }
   }
 
@@ -320,6 +321,52 @@
         if (row) row.hidden = true;
       }
     } catch (e) { /* 忽略 */ }
+  }
+
+  function bindUpdateCheck() {
+    const btn = document.getElementById('updateCheckBtn');
+    if (!btn || window.__updateBound) return;
+    window.__updateBound = true;
+    btn.addEventListener('click', async function (ev) {
+      ev.preventDefault();
+      showToast('正在检查更新…');
+      let res;
+      try {
+        res = await api('/api/setting/update-check');
+      } catch (e) {
+        showToast('检查更新失败');
+        return;
+      }
+      if (!res.ok || !res.data || !res.data.success) {
+        showToast((res.data && res.data.message) || '检查更新失败');
+        return;
+      }
+      const d = res.data;
+      if (!d.has_update) {
+        showToast('当前已是最新版本（' + (d.current || '') + '）');
+        return;
+      }
+      const modal = document.getElementById('updateModal');
+      document.getElementById('updateTitle').textContent = '发现新版本 ' + d.latest;
+      document.getElementById('updateVersion').textContent = '当前 ' + (d.current || '') + ' → 最新 ' + d.latest;
+      document.getElementById('updateBody').textContent = d.body || '（该版本未填写更新日志）';
+      window.__updateUrl = d.url || '';
+      if (modal) modal.hidden = false;
+    });
+
+    const openBtn = document.getElementById('updateOpenBtn');
+    if (openBtn) {
+      openBtn.addEventListener('click', function () {
+        if (window.__updateUrl) window.open(window.__updateUrl, '_blank', 'noopener');
+      });
+    }
+    const closeBtn = document.getElementById('updateCloseBtn');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', function () {
+        const modal = document.getElementById('updateModal');
+        if (modal) modal.hidden = true;
+      });
+    }
   }
 
   async function setupResetReview() {
