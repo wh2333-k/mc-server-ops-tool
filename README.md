@@ -15,7 +15,7 @@
 
 ## 环境要求
 
-- Windows (暂时)
+- **Windows**（目前仅支持 Windows；Linux / macOS 暂未适配，可自行尝试源码部署，遇到问题请自行解决）
 - Python 3.10+（`py -3` 或 `python` 可用）
 - **自己的 QQ 机器人**：先到 [QQ 开放平台](https://q.qq.com) 注册开发者账号并创建一个机器人，拿到 **AppID / AppSecret**（填到配置页「机器人设置」里）。
 - Minecraft 服务器已安装并配置 [ServerAuthPlatform](https://www.minebbs.com/resources/serverauthplatform-v-app.18344/)（远程认证模式）
