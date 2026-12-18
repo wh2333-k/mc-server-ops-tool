@@ -184,25 +184,31 @@ ADMIN_SESSION_TTL = 7200
 _admin_sessions = {}
 _login_failures = {}
 LOGIN_MAX_FAILS = 5
-LOGIN_LOCK_SECONDS = 300
+LOGIN_LOCK_BASE = 30
+LOGIN_LOCK_MAX = 3600
 
 
 def _login_lock_remain(key):
     rec = _login_failures.get(key)
     if not rec:
         return 0
-    if rec.get("until", 0) > time.time():
-        return int(rec["until"] - time.time()) + 1
-    if rec.get("until"):
-        _login_failures.pop(key, None)
+    until = rec.get("until", 0)
+    if until > time.time():
+        return int(until - time.time()) + 1
+    if until:
+        rec["until"] = 0
     return 0
 
 
 def _login_record_fail(key):
-    rec = _login_failures.get(key) or {"count": 0, "until": 0}
+    rec = _login_failures.get(key) or {"count": 0, "strikes": 0, "until": 0}
     rec["count"] = int(rec.get("count", 0)) + 1
     if rec["count"] >= LOGIN_MAX_FAILS:
-        rec["until"] = time.time() + LOGIN_LOCK_SECONDS
+        strikes = int(rec.get("strikes", 0))
+        lock = min(LOGIN_LOCK_BASE * (strikes + 1), LOGIN_LOCK_MAX)
+        rec["until"] = time.time() + lock
+        rec["count"] = 0
+        rec["strikes"] = strikes + 1
     _login_failures[key] = rec
 
 
