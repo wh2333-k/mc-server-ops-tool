@@ -186,6 +186,8 @@ _login_failures = {}
 LOGIN_MAX_FAILS = 5
 LOGIN_LOCK_BASE = 30
 LOGIN_LOCK_MAX = 3600
+LOGIN_TOTAL_MAX_FAILS = 300
+LOGIN_TOTAL_LOCK_SECONDS = 86400
 
 
 def _login_lock_remain(key):
@@ -201,9 +203,13 @@ def _login_lock_remain(key):
 
 
 def _login_record_fail(key):
-    rec = _login_failures.get(key) or {"count": 0, "strikes": 0, "until": 0}
+    rec = _login_failures.get(key) or {"count": 0, "strikes": 0, "until": 0, "total": 0}
     rec["count"] = int(rec.get("count", 0)) + 1
-    if rec["count"] >= LOGIN_MAX_FAILS:
+    rec["total"] = int(rec.get("total", 0)) + 1
+    if rec["total"] >= LOGIN_TOTAL_MAX_FAILS:
+        # 累计失败过多：自动锁定 24 小时
+        rec["until"] = max(rec.get("until", 0), time.time() + LOGIN_TOTAL_LOCK_SECONDS)
+    elif rec["count"] >= LOGIN_MAX_FAILS:
         strikes = int(rec.get("strikes", 0))
         lock = min(LOGIN_LOCK_BASE * (strikes + 1), LOGIN_LOCK_MAX)
         rec["until"] = time.time() + lock
