@@ -508,7 +508,7 @@ class LauncherApp:
 
     # ---------- 轮询 ----------
     def _refresh_lock_warning(self) -> None:
-        ok, body = http_ok(f"http://127.0.0.1:{self.get_ports()[0]}/api/setting/status")
+        ok, body = http_ok(f"http://127.0.0.1:{self.get_ports()[0]}/api/setting/status", timeout=0.8)
         api_locked = False
         login_locked = False
         if ok:
@@ -532,13 +532,15 @@ class LauncherApp:
         self._set_lock_warning(bool(parts), "⚠ 安全告警：" + "；".join(parts))
 
     def _set_lock_warning(self, locked: bool, text: str = "") -> None:
-        if locked == self._lock_warn_on:
+        if not locked and not self._lock_warn_on:
             return
+        was_on = self._lock_warn_on
         self._lock_warn_on = locked
         if locked:
             self.lock_warn.configure(text=text or "⚠ 安全告警")
-            self.lock_warn.pack(fill="x", padx=16, pady=(0, 6))
-            self._blink_lock()
+            if not was_on:
+                self.lock_warn.pack(fill="x", padx=16, pady=(0, 6))
+                self._blink_lock()
         else:
             if self._lock_blink_job is not None:
                 try:
@@ -605,8 +607,9 @@ class LauncherApp:
         self._style_all(dlg)
 
     def tick(self) -> None:
-        ok, _ = http_ok(f"http://127.0.0.1:{self.get_ports()[0]}/auth/ping")
-        self._refresh_lock_warning()
+        ok, _ = http_ok(f"http://127.0.0.1:{self.get_ports()[0]}/auth/ping", timeout=0.8)
+        if ok:
+            self._refresh_lock_warning()
         if ok and self.running:
             self.set_site(True, "运行中")
             if self.bot_proc and self.bot_proc.poll() is None:

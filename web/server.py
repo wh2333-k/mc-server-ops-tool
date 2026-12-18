@@ -442,6 +442,45 @@ def list_plugin_files(dir_path: str):
     return {"dir": str(path), "files": files}
 
 
+
+
+def plugin_allowed_roots():
+    roots = []
+    try:
+        cfg = get_site_config()
+        v = (cfg.get("plugin_dir") or "").strip()
+        if v:
+            roots.append(Path(v))
+    except Exception:
+        pass
+    if PLUGIN_DEFAULT_DIR:
+        try:
+            roots.append(Path(PLUGIN_DEFAULT_DIR))
+        except Exception:
+            pass
+    out = []
+    for r in roots:
+        try:
+            out.append(r.resolve())
+        except Exception:
+            pass
+    return out
+
+
+def path_within_roots(path_text, roots):
+    try:
+        p = Path(path_text).resolve()
+    except Exception:
+        return False
+    for r in roots:
+        try:
+            p.relative_to(r)
+            return True
+        except ValueError:
+            continue
+    return False
+
+
 def read_plugin_file(file_path: str):
     path = Path(file_path)
     if not path.is_file():
@@ -1281,6 +1320,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         params = parse_qs(query)
         dir_path = (params.get("dir") or [""])[0].strip() or PLUGIN_DEFAULT_DIR
+        if not path_within_roots(dir_path, plugin_allowed_roots()):
+            return self.send_json(403, {"success": False, "message": "目录不在插件目录内"})
         result = list_plugin_files(dir_path)
         if result is None:
             return self.send_json(404, {"success": False, "message": "目录不存在或不可读"})
@@ -1293,6 +1334,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
         file_path = (params.get("path") or [""])[0].strip()
         if not file_path:
             return self.send_json(400, {"success": False, "message": "缺少文件路径"})
+        if not path_within_roots(file_path, plugin_allowed_roots()):
+            return self.send_json(403, {"success": False, "message": "路径不在插件目录内"})
         content, error = read_plugin_file(file_path)
         if error:
             return self.send_json(400, {"success": False, "message": error})
@@ -1308,6 +1351,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
         content = str(body.get("content") or "")
         if not file_path:
             return self.send_json(400, {"success": False, "message": "缺少文件路径"})
+        if not path_within_roots(file_path, plugin_allowed_roots()):
+            return self.send_json(403, {"success": False, "message": "路径不在插件目录内"})
         backup, error = write_plugin_file(file_path, content)
         if error:
             return self.send_json(400, {"success": False, "message": error})
