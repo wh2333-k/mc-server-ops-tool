@@ -13,7 +13,7 @@ import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, scrolledtext
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 import webbrowser
 
 VERSION = "V1.01"
@@ -57,6 +57,35 @@ def http_ok(url: str, timeout: float = 1.5):
             return resp.status == 200, resp.read().decode("utf-8", "replace")
     except Exception:
         return False, ""
+
+REPO = "wh2333-k/mc-server-ops-tool"
+RELEASES_API = f"https://api.github.com/repos/{REPO}/releases/latest"
+GITHUB_RELEASES = f"https://github.com/{REPO}/releases"
+
+
+def _ver_tuple(text):
+    nums = re.findall(r"\d+", str(text or ""))
+    return tuple(int(n) for n in nums[:3]) if nums else (0,)
+
+
+def check_update():
+    """检查 GitHub 最新 Release。返回 (tag, body, url) 或 None（失败）。tag 为空表示无新版。"""
+    try:
+        req = Request(RELEASES_API, headers={
+            "User-Agent": "mc-server-ops-tool",
+            "Accept": "application/vnd.github+json",
+        })
+        with urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+        tag = str(data.get("tag_name") or data.get("name") or "").strip()
+        body = str(data.get("body") or "").strip()
+        url = str(data.get("html_url") or GITHUB_RELEASES)
+        if tag and _ver_tuple(tag) > _ver_tuple(VERSION):
+            return (tag, body, url)
+        return ("", "", url)
+    except Exception:
+        return None
+
 
 
 BG = "#f4faf8"
@@ -176,6 +205,7 @@ class LauncherApp:
         self.stop_btn.pack(side="left", padx=8)
         self.stop_btn.set_enabled(False)
         RoundButton(btns, "打开配置页", self.open_config, "ghost", width=108).pack(side="left")
+        RoundButton(btns, "检查更新", self.manual_check_update, "ghost", width=96).pack(side="left", padx=8)
         self.use_bot_chk = tk.Checkbutton(btns, text="启用 QQ 机器人", variable=self.use_bot_var,
                                           font=("Microsoft YaHei UI", 9), bg=BG, activebackground=BG,
                                           selectcolor=BG, highlightthickness=0)
@@ -203,11 +233,17 @@ class LauncherApp:
         self._lock_warn_on = False
         self._lock_blink_job = None
         self._lock_blink_phase = False
+        self.update_link = tk.Label(root, text="", fg="#0b7285", cursor="hand2", font=("Microsoft YaHei UI", 9, "underline"))
+        self.update_link.bind("<Button-1>", lambda _e: self.open_update_dialog())
+        self._update_tag = ""
+        self._update_body = ""
+        self._update_url = ""
 
         root.configure(bg=BG)
         self._style_all(root)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.after(1000, self.tick)
+        self.root.after(2500, self._auto_check_update)
 
     def _style_all(self, widget):
         cls = widget.winfo_class()
@@ -517,6 +553,57 @@ class LauncherApp:
         self._lock_blink_phase = not self._lock_blink_phase
         self.lock_warn.configure(fg="#d32f2f" if self._lock_blink_phase else "#f9a825")
         self._lock_blink_job = self.root.after(500, self._blink_lock)
+
+    def _auto_check_update(self) -> None:
+        threading.Thread(target=self._check_update_async, daemon=True).start()
+
+    def manual_check_update(self) -> None:
+        threading.Thread(target=self._check_update_async, args=(True,), daemon=True).start()
+
+    def _check_update_async(self, manual: bool = False) -> None:
+        result = check_update()
+        try:
+            self.root.after(0, lambda: self._apply_update(result, manual))
+        except Exception:
+            pass
+
+    def _apply_update(self, result, manual: bool = False) -> None:
+        if result is None:
+            if manual:
+                messagebox.showinfo("检查更新", "检查更新失败，请检查网络连接后重试。", parent=self.root)
+            return
+        tag, body, url = result
+        if not tag:
+            if manual:
+                messagebox.showinfo("检查更新", f"当前已是最新版本（{VERSION}）。", parent=self.root)
+            return
+        self._update_tag = tag
+        self._update_body = body
+        self._update_url = url
+        self.update_link.configure(text=f"🆕 发现新版本 {tag}（当前 {VERSION}）— 点击查看更新日志")
+        self.update_link.pack(fill="x", padx=16, pady=(0, 6))
+
+    def open_update_dialog(self) -> None:
+        if not self._update_tag:
+            return
+        dlg = tk.Toplevel(self.root)
+        dlg.title("发现新版本")
+        dlg.geometry("560x460")
+        dlg.configure(bg=BG)
+        dlg.transient(self.root)
+        tk.Label(dlg, text=f"发现新版本 {self._update_tag}（当前 {VERSION}）",
+                 font=("Microsoft YaHei UI", 12, "bold"), fg="#0f9d74").pack(anchor="w", padx=16, pady=(14, 4))
+        tk.Label(dlg, text="更新日志：", font=("Microsoft YaHei UI", 9), fg="#666").pack(anchor="w", padx=16)
+        txt = scrolledtext.ScrolledText(dlg, height=12, width=60, font=("Microsoft YaHei UI", 9), wrap="word")
+        txt.pack(fill="both", expand=True, padx=16, pady=(4, 8))
+        txt.insert("1.0", self._update_body or "（该版本未填写更新日志）")
+        txt.configure(state="disabled")
+        btns2 = tk.Frame(dlg, bg=BG)
+        btns2.pack(fill="x", padx=16, pady=(0, 12))
+        RoundButton(btns2, "打开 GitHub Release", lambda: webbrowser.open(self._update_url),
+                    "primary", width=180).pack(side="left")
+        RoundButton(btns2, "关闭", dlg.destroy, "ghost").pack(side="left", padx=8)
+        self._style_all(dlg)
 
     def tick(self) -> None:
         ok, _ = http_ok(f"http://127.0.0.1:{self.get_ports()[0]}/auth/ping")
