@@ -483,11 +483,17 @@ class LauncherApp:
                 login_locked = bool(data.get("login_locked"))
             except Exception:
                 pass
+        remain = 0
+        if ok:
+            try:
+                remain = int(data.get("login_lock_remain") or 0)
+            except Exception:
+                remain = 0
         parts = []
         if api_locked:
             parts.append("API Key 认证已锁定（可在配置页解除）")
         if login_locked:
-            parts.append("管理员登录已锁定（需重启服务）")
+            parts.append("管理员登录已锁定（" + (str(remain) + " 秒后可重试" if remain > 0 else "稍后再试") + "）")
         self._set_lock_warning(bool(parts), "⚠ 安全告警：" + "；".join(parts))
 
     def _set_lock_warning(self, locked: bool, text: str = "") -> None:

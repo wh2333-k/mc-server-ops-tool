@@ -186,8 +186,6 @@ _login_failures = {}
 LOGIN_MAX_FAILS = 5
 LOGIN_LOCK_BASE = 30
 LOGIN_LOCK_MAX = 3600
-LOGIN_TOTAL_MAX_FAILS = 300
-LOGIN_TOTAL_LOCK_SECONDS = 86400
 
 _api_key_fail_count = 0
 _api_key_lock_until = 0.0
@@ -199,8 +197,6 @@ def _login_lock_remain(key):
     rec = _login_failures.get(key)
     if not rec:
         return 0
-    if rec.get("permanent"):
-        return -1
     until = rec.get("until", 0)
     if until > time.time():
         return int(until - time.time()) + 1
@@ -210,14 +206,9 @@ def _login_lock_remain(key):
 
 
 def _login_record_fail(key):
-    rec = _login_failures.get(key) or {"count": 0, "strikes": 0, "until": 0, "total": 0}
+    rec = _login_failures.get(key) or {"count": 0, "strikes": 0, "until": 0}
     rec["count"] = int(rec.get("count", 0)) + 1
-    rec["total"] = int(rec.get("total", 0)) + 1
-    if rec["total"] >= LOGIN_TOTAL_MAX_FAILS:
-        # 累计失败过多：锁定直到服务重启
-        rec["permanent"] = True
-        rec["until"] = 0
-    elif rec["count"] >= LOGIN_MAX_FAILS:
+    if rec["count"] >= LOGIN_MAX_FAILS:
         strikes = int(rec.get("strikes", 0))
         lock = min(LOGIN_LOCK_BASE * (strikes + 1), LOGIN_LOCK_MAX)
         rec["until"] = time.time() + lock
@@ -919,7 +910,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
             "account": account or DEFAULT_ADMIN_ACCOUNT,
             "bot_enabled": BOT_ENABLED,
             "api_key_locked": _api_key_lock_until > time.time(),
-            "login_locked": any(r.get("permanent") for r in _login_failures.values()),
+            "login_locked": any(_login_lock_remain(k) > 0 for k in list(_login_failures)),
+            "login_lock_remain": max((_login_lock_remain(k) for k in list(_login_failures)), default=0),
         })
 
     def handle_setting_unlock(self):
@@ -966,8 +958,6 @@ class SiteHandler(SimpleHTTPRequestHandler):
         key = f"{self.client_address[0]}|{account.lower()}"
         remain = _login_lock_remain(key)
         if remain:
-            if remain < 0:
-                return self.send_json(429, {"success": False, "message": "登录已锁定（在配置页解除，或重启服务）"})
             return self.send_json(429, {"success": False, "message": f"失败次数过多，请 {remain} 秒后再试"})
         if account != stored_account or not verify_password(password, password_hash):
             _login_record_fail(key)

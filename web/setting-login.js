@@ -26,7 +26,7 @@
       const loginLocked = !!(data && data.login_locked);
       const parts = [];
       if (apiLocked) parts.push('插件 API Key 认证已锁定（可在配置页解除，或重启服务）');
-      if (loginLocked) parts.push('管理员登录已锁定（只能重启服务）');
+      if (loginLocked) parts.push('管理员登录已锁定（' + ((data && data.login_lock_remain) || 0) + ' 秒后可重试）');
       if (parts.length) {
         warn.hidden = false;
         warn.textContent = '⚠ 安全告警：' + parts.join('；');
