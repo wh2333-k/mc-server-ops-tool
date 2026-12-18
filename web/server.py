@@ -667,7 +667,12 @@ class SiteHandler(SimpleHTTPRequestHandler):
         return self.send_json(200, {"success": True, "bound": False, "expired": False})
 
     def is_local_request(self):
-        """仅本地访问（Host 为 127.* 或 localhost）允许测试模式。"""
+        """仅本地访问（Host 为 127.* 或 localhost）允许测试模式/配置页。
+
+        HTTPS 监听（通常经隧道暴露到公网）一律不算本地，防止伪造 Host 头绕过。
+        """
+        if not getattr(self.server, "allow_setting", True):
+            return False
         host = (self.headers.get("Host") or "").lower()
         return host.startswith(("127.", "localhost", "[::1]"))
 
@@ -1305,6 +1310,7 @@ def start_https():
     port = int(os.environ.get("HTTPS_PORT", "8443"))
     try:
         https_server = ThreadingHTTPServer((HOST, port), SiteHandler)
+        https_server.allow_setting = False
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(cert, key)
         https_server.socket = ctx.wrap_socket(https_server.socket, server_side=True)
