@@ -33,8 +33,6 @@ pip install nonebot2 nonebot-adapter-qq "nonebot2[httpx]" "nonebot2[fastapi]" mc
 
 2. 双击 `start.bat`（或在项目目录下用cmd或PowerShell执行 `py start.py`）
 
-   > 注意：GitHub 自动打包的源码包（Source code zip）**不包含** `start.py` / `start.bat`（防止误点）；需要一键启动请下载便携版，或直接 `git clone` 仓库获取启动器。
-
 3. 首次启动会打开配置页，按提示完成：
 
    - 注册管理员账号
