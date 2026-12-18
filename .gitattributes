@@ -1,3 +1,0 @@
-# GitHub 自动生成的源码包（Source code zip）不包含启动器，避免误点
-start.py export-ignore
-start.bat export-ignore
