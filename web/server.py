@@ -182,6 +182,33 @@ SITE_CONFIG_DEFAULTS = {
 DEFAULT_ADMIN_ACCOUNT = "admin"
 ADMIN_SESSION_TTL = 7200
 _admin_sessions = {}
+_login_failures = {}
+LOGIN_MAX_FAILS = 5
+LOGIN_LOCK_SECONDS = 300
+
+
+def _login_lock_remain(key):
+    rec = _login_failures.get(key)
+    if not rec:
+        return 0
+    if rec.get("until", 0) > time.time():
+        return int(rec["until"] - time.time()) + 1
+    if rec.get("until"):
+        _login_failures.pop(key, None)
+    return 0
+
+
+def _login_record_fail(key):
+    rec = _login_failures.get(key) or {"count": 0, "until": 0}
+    rec["count"] = int(rec.get("count", 0)) + 1
+    if rec["count"] >= LOGIN_MAX_FAILS:
+        rec["until"] = time.time() + LOGIN_LOCK_SECONDS
+    _login_failures[key] = rec
+
+
+def _login_clear_fail(key):
+    _login_failures.pop(key, None)
+
 SAP_API_KEY = os.environ.get("SAP_API_KEY", "")
 
 try:
@@ -890,8 +917,14 @@ class SiteHandler(SimpleHTTPRequestHandler):
         stored_account, password_hash = get_admin_config()
         if not password_hash:
             return self.send_json(400, {"success": False, "message": "请先设置管理密码"})
+        key = f"{self.client_address[0]}|{account.lower()}"
+        remain = _login_lock_remain(key)
+        if remain:
+            return self.send_json(429, {"success": False, "message": f"失败次数过多，请 {remain} 秒后再试"})
         if account != stored_account or not verify_password(password, password_hash):
+            _login_record_fail(key)
             return self.send_json(401, {"success": False, "message": "账号或密码错误"})
+        _login_clear_fail(key)
         return self.send_json(200, {"success": True, "token": create_admin_session()})
 
 
