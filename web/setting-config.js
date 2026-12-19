@@ -1,3 +1,43 @@
+/* 主题色（按钮） */
+function applyTheme(hex) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(String(hex || ''))) return;
+  var n = parseInt(hex.slice(1), 16);
+  var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  function mix(c, t, a) { return Math.round(c + (t - c) * a); }
+  function h2(v) { return v.toString(16).padStart(2, '0'); }
+  var dark = '#' + h2(mix(r, 0, 0.18)) + h2(mix(g, 0, 0.18)) + h2(mix(b, 0, 0.18));
+  var light = '#' + h2(mix(r, 255, 0.18)) + h2(mix(g, 255, 0.18)) + h2(mix(b, 255, 0.18));
+  var soft = '#' + h2(mix(r, 255, 0.90)) + h2(mix(g, 255, 0.90)) + h2(mix(b, 255, 0.90));
+  var softer = '#' + h2(mix(r, 255, 0.97)) + h2(mix(g, 255, 0.97)) + h2(mix(b, 255, 0.97));
+  var border = '#' + h2(mix(r, 255, 0.75)) + h2(mix(g, 255, 0.75)) + h2(mix(b, 255, 0.75));
+  var borderSoft = '#' + h2(mix(r, 255, 0.88)) + h2(mix(g, 255, 0.88)) + h2(mix(b, 255, 0.88));
+  var st = document.documentElement.style;
+  st.setProperty('--theme', hex);
+  st.setProperty('--theme-dark', dark);
+  st.setProperty('--theme-light', light);
+  st.setProperty('--theme-rgb', r + ', ' + g + ', ' + b);
+  st.setProperty('--theme-soft', soft);
+  st.setProperty('--theme-softer', softer);
+  st.setProperty('--theme-border', border);
+  st.setProperty('--theme-border-soft', borderSoft);
+}
+(function () {
+  try {
+    fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      var c = d && d.config;
+      if (c && c.theme_color) applyTheme(c.theme_color);
+    }).catch(function () {});
+  } catch (e) {}
+  function bind() {
+    var el = document.getElementById('themeColor');
+    if (el && !el.__themeBound) {
+      el.__themeBound = true;
+      el.addEventListener('change', function () { applyTheme(el.value); });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();
+})();
+
 // 配置页：需要先登录（adminToken），未登录自动跳回入口页
 (() => {
   const adminToken = sessionStorage.getItem('adminToken') || '';
@@ -31,6 +71,8 @@
     bind_code_ttl: document.getElementById('bindTTL'),
     reset_enabled: document.getElementById('resetEnabled'),
     reset_ttl: document.getElementById('resetTTL'),
+    public_url: document.getElementById('publicUrl'),
+    theme_color: document.getElementById('themeColor'),
   };
   const saveBtn = document.getElementById('saveBtn');
   const testBtn = document.getElementById('testBtn');
@@ -63,6 +105,13 @@
   const resetList = document.getElementById('resetList');
   const resetHint = document.getElementById('resetHint');
   const resetRefreshBtn = document.getElementById('resetRefreshBtn');
+  const loginsList = document.getElementById('loginsList');
+  const loginsHint = document.getElementById('loginsHint');
+  const loginsRefreshBtn = document.getElementById('loginsRefreshBtn');
+  const reviewKeyInput = document.getElementById('reviewKeyInput');
+  const reviewLinkInput = document.getElementById('reviewLinkInput');
+  const reviewKeyGenBtn = document.getElementById('reviewKeyGenBtn');
+  const reviewKeyClearBtn = document.getElementById('reviewKeyClearBtn');
 
   let toastTimer = 0;
   let currentPlugin = null;
@@ -92,6 +141,26 @@
     return { ok: resp.ok, data };
   }
 
+  let loginsStream = null;
+
+  function closeLoginsStream() {
+    if (loginsStream) {
+      loginsStream.close();
+      loginsStream = null;
+    }
+  }
+
+  function openLoginsStream() {
+    closeLoginsStream();
+    if (typeof EventSource === 'undefined') {
+      return;
+    }
+    loginsStream = new EventSource('/api/setting/logins/stream?token=' + encodeURIComponent(adminToken));
+    loginsStream.onmessage = function () {
+      loadSettingLogins();
+    };
+  }
+
   function switchTab(name) {
     document.querySelectorAll('.tab').forEach(function (tab) {
       tab.classList.toggle('is-active', tab.dataset.tab === name);
@@ -99,9 +168,15 @@
     document.querySelectorAll('.tab-panel').forEach(function (panel) {
       panel.hidden = panel.id !== 'tab-' + name;
     });
-    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批' };
+    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批', logins: '登录记录' };
     if (pageTitle) {
       pageTitle.textContent = titles[name] || '网站设置';
+    }
+    if (name === 'logins') {
+      loadSettingLogins();
+      openLoginsStream();
+    } else {
+      closeLoginsStream();
     }
   }
 
@@ -157,6 +232,9 @@
     fields.bind_code_ttl.value = cfg.bind_code_ttl || '300';
     fields.reset_enabled.checked = cfg.reset_enabled === '1';
     fields.reset_ttl.value = cfg.reset_ttl || '300';
+    fields.public_url.value = cfg.public_url || '';
+    fields.theme_color.value = cfg.theme_color || '#12b886';
+    applyTheme(cfg.theme_color || '#12b886');
     botAppid.value = cfg.bot_appid || '';
     botSecret.value = cfg.bot_secret || '';
     botSuperusers.value = cfg.bot_superusers || '';
@@ -187,6 +265,9 @@
     }
     loadPluginDir(defaultDir, true);
     setupResetReview();
+    checkLockStatus();
+    bindUpdateCheck();
+    if (!window.__lockPoll) { window.__lockPoll = setInterval(checkLockStatus, 3000); }
   }
 
   async function doSave() {
@@ -201,6 +282,8 @@
       bind_code_ttl: fields.bind_code_ttl.value.trim(),
       reset_enabled: fields.reset_enabled.checked ? '1' : '0',
       reset_ttl: fields.reset_ttl.value.trim(),
+      public_url: fields.public_url.value.trim(),
+      theme_color: fields.theme_color.value,
     };
     saveBtn.disabled = true;
     const { ok, data } = await api('/api/setting/config', {
@@ -260,6 +343,105 @@
     }
   }
 
+  async function checkLockStatus() {
+    const unlockBtn = document.getElementById('unlockBtn');
+    if (unlockBtn && !window.__unlockBound) {
+      window.__unlockBound = true;
+      unlockBtn.addEventListener('click', function () {
+        const m = document.getElementById('unlockModal');
+        if (m) m.hidden = false;
+      });
+      const unlockCancelBtn = document.getElementById('unlockCancelBtn');
+      const unlockConfirmBtn = document.getElementById('unlockConfirmBtn');
+      if (unlockCancelBtn) {
+        unlockCancelBtn.addEventListener('click', function () {
+          const m = document.getElementById('unlockModal');
+          if (m) m.hidden = true;
+        });
+      }
+      if (unlockConfirmBtn) {
+        unlockConfirmBtn.addEventListener('click', function () {
+          api('/api/setting/unlock', { method: 'POST' }).then(function (res) {
+            const m = document.getElementById('unlockModal');
+            if (!res.ok) {
+              showToast((res.data && res.data.message) || '解除失败');
+              return;
+            }
+            if (m) m.hidden = true;
+            showToast('已解除锁定');
+            checkLockStatus();
+          });
+        });
+      }
+    }
+    try {
+      const res = await api('/api/setting/status');
+      if (!res.ok || !res.data) {
+        return;
+      }
+      const apiLocked = !!res.data.api_key_locked;
+      const parts = [];
+      if (apiLocked) parts.push('插件 API Key 认证已锁定（解除方式：点下方按钮，或重启服务）');
+      const warn = document.getElementById('lockWarn');
+      if (!warn) return;
+      const row = document.getElementById('lockUnlockRow');
+      if (parts.length) {
+        warn.hidden = false;
+        warn.textContent = '⚠ 安全告警：' + parts.join('；');
+        if (row) row.hidden = !apiLocked;
+      } else {
+        warn.hidden = true;
+        if (row) row.hidden = true;
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function bindUpdateCheck() {
+    const btn = document.getElementById('updateCheckBtn');
+    if (!btn || window.__updateBound) return;
+    window.__updateBound = true;
+    btn.addEventListener('click', async function (ev) {
+      ev.preventDefault();
+      showToast('正在检查更新…');
+      let res;
+      try {
+        res = await api('/api/setting/update-check');
+      } catch (e) {
+        showToast('检查更新失败');
+        return;
+      }
+      if (!res.ok || !res.data || !res.data.success) {
+        showToast((res.data && res.data.message) || '检查更新失败');
+        return;
+      }
+      const d = res.data;
+      if (!d.has_update) {
+        showToast('当前已是最新版本（' + (d.current || '') + '）');
+        return;
+      }
+      const modal = document.getElementById('updateModal');
+      document.getElementById('updateTitle').textContent = '发现新版本 ' + d.latest;
+      document.getElementById('updateVersion').textContent = '当前 ' + (d.current || '') + ' → 最新 ' + d.latest;
+      document.getElementById('updateBody').textContent = d.body || '（该版本未填写更新日志）';
+      window.__updateUrl = d.url || '';
+      if (modal) modal.hidden = false;
+    });
+
+    const openBtn = document.getElementById('updateOpenBtn');
+    if (openBtn) {
+      openBtn.addEventListener('click', function () {
+        if (window.__updateUrl) window.open(window.__updateUrl, '_blank', 'noopener');
+      });
+    }
+    const closeBtn = document.getElementById('updateCloseBtn');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', function () {
+        const modal = document.getElementById('updateModal');
+        if (modal) modal.hidden = true;
+      });
+    }
+  }
+
   async function setupResetReview() {
     if (!navReset) {
       return;
@@ -269,7 +451,36 @@
     navReset.hidden = enabled;
     if (!enabled) {
       loadResetRequests();
+      loadReviewKey();
     }
+  }
+
+  async function loadReviewKey() {
+    const { ok, data } = await api('/api/setting/review-key');
+    const key = (ok && data && data.key) || '';
+    reviewKeyInput.value = key;
+    let base = '';
+    try {
+      const cfgRes = await api('/api/setting/config');
+      const pu = cfgRes.ok && cfgRes.data && cfgRes.data.config && cfgRes.data.config.public_url;
+      if (pu) base = String(pu).trim();
+    } catch (e) { /* 保持默认 */ }
+    if (!base) base = (data && data.public_base) || '';
+    base = (base || location.origin).replace(/\/+$/, '');
+    reviewLinkInput.value = key ? (base + '/review?key=' + encodeURIComponent(key)) : '';
+  }
+
+  async function changeReviewKey(action) {
+    const { ok, data } = await api('/api/setting/review-key', {
+      method: 'POST',
+      body: JSON.stringify({ action: action }),
+    });
+    if (!ok) {
+      showToast((data && data.message) || '操作失败');
+      return;
+    }
+    showToast(action === 'clear' ? '已清除审批口令' : '已生成新的审批口令');
+    loadReviewKey();
   }
 
   async function loadResetRequests() {
@@ -310,6 +521,43 @@
       row.appendChild(actions);
       resetList.appendChild(row);
     });
+  }
+
+  async function loadSettingLogins() {
+    if (!loginsList || !loginsHint) return;
+    const { ok, data } = await api('/api/setting/logins');
+    if (!ok) {
+      loginsHint.textContent = '读取失败';
+      return;
+    }
+    const list = (data && data.logins) || [];
+    if (!list.length) {
+      loginsHint.textContent = '暂无登录记录';
+      loginsList.innerHTML = '';
+      return;
+    }
+    loginsHint.textContent = '最近 ' + list.length + ' 条';
+    loginsList.innerHTML = '';
+    list.forEach(function (item) {
+      const row = document.createElement('div');
+      row.className = 'field';
+      const label = document.createElement('span');
+      label.className = 'panel__label';
+      label.textContent = formatLoginTime(item.created_at) + ' · ' + item.mc_name + ' · ' + (item.result ? '成功' : '失败');
+      row.appendChild(label);
+      const sub = document.createElement('span');
+      sub.className = 'panel__label';
+      sub.textContent = (item.source === 'game' ? '游戏登录' : '账号页登录') + ' · IP ' + (item.ip || '未知');
+      row.appendChild(sub);
+      loginsList.appendChild(row);
+    });
+  }
+
+  function formatLoginTime(ts) {
+    const d = new Date(ts * 1000);
+    if (isNaN(d.getTime())) return String(ts);
+    function pad(n) { return String(n).padStart(2, '0'); }
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
   }
 
   async function decideReset(id, approve) {
@@ -656,6 +904,15 @@
   if (resetRefreshBtn) {
     resetRefreshBtn.addEventListener('click', loadResetRequests);
   }
+  if (loginsRefreshBtn) {
+    loginsRefreshBtn.addEventListener('click', loadSettingLogins);
+  }
+  if (reviewKeyGenBtn) {
+    reviewKeyGenBtn.addEventListener('click', function () { changeReviewKey('generate'); });
+  }
+  if (reviewKeyClearBtn) {
+    reviewKeyClearBtn.addEventListener('click', function () { changeReviewKey('clear'); });
+  }
   if (bgPickBtn && bgFile) {
     bgPickBtn.addEventListener('click', function () { bgFile.click(); });
     bgFile.addEventListener('change', function () {
@@ -670,9 +927,11 @@
   testBtn.addEventListener('click', enterTestMode);
   logoutLink.addEventListener('click', function (event) {
     event.preventDefault();
+    closeLoginsStream();
     sessionStorage.removeItem('adminToken');
     window.location.replace('/setting');
   });
+  window.addEventListener('beforeunload', closeLoginsStream);
 
   loadConfig();
 })();

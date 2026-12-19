@@ -1,15 +1,63 @@
 import json
 import os
+import shutil
 import sqlite3
 from pathlib import Path
 
 import nonebot
 from nonebot.adapters.qq import Adapter as QQAdapter
 
+CODE_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(os.environ.get("SITE_DATA_DIR") or (CODE_ROOT / "data"))
+
+
+def _migrate_legacy_data() -> None:
+    """把旧位置的用户数据迁移到 DATA_DIR；目标已存在时保留目标。"""
+    def move(src: Path, dst: Path) -> None:
+        if not src.is_file() or dst.exists():
+            return
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+        except OSError:
+            pass
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    old_db = CODE_ROOT / "bot" / "data" / "mc_bot.db"
+    if old_db.is_file() and not (DATA_DIR / "mc_bot.db").exists():
+        for suffix in ("", "-wal", "-shm"):
+            move(
+                CODE_ROOT / "bot" / "data" / ("mc_bot.db" + suffix),
+                DATA_DIR / ("mc_bot.db" + suffix),
+            )
+    for name in ("cert.pem", "key.pem"):
+        move(CODE_ROOT / "web" / "certs" / name, DATA_DIR / "certs" / name)
+    move(CODE_ROOT / "web" / "site_defaults.py", DATA_DIR / "site_defaults.py")
+    old_bg = CODE_ROOT / "web" / "bj-yxy"
+    if old_bg.is_dir():
+        for src in sorted(old_bg.rglob("*")):
+            if src.is_file():
+                move(src, DATA_DIR / "bj-yxy" / src.relative_to(old_bg))
+        try:
+            for sub in sorted(
+                (p for p in old_bg.rglob("*") if p.is_dir()),
+                key=lambda p: len(p.parts),
+                reverse=True,
+            ):
+                sub.rmdir()
+            old_bg.rmdir()
+        except OSError:
+            pass
+    for base in dict.fromkeys((DATA_DIR.parent, CODE_ROOT)):
+        move(base / "launcher.json", DATA_DIR / "launcher.json")
+
+
+_migrate_legacy_data()
+
 
 def _load_site_config():
     """从数据库读取配置页保存的机器人配置（QQ_BOTS / SUPERUSERS）。"""
-    db = Path(__file__).resolve().parent / "data" / "mc_bot.db"
+    db = DATA_DIR / "mc_bot.db"
     if not db.is_file():
         return {}
     try:

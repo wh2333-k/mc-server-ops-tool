@@ -18,13 +18,34 @@ import hashlib
 import hmac
 import os
 import secrets
+import shutil
 import sqlite3
 import time
 from contextlib import closing
 
-DB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DB_DIR = os.environ.get("SITE_DATA_DIR") or os.path.join(PROJECT_ROOT, "data")
 DB_PATH = os.path.join(DB_DIR, "mc_bot.db")
 TIMEOUT = 5.0
+
+
+def _migrate_legacy_db() -> None:
+    """旧位置 bot/data/mc_bot.db 迁移到 DATA_DIR；目标已存在时保留目标。"""
+    old_db = os.path.join(PROJECT_ROOT, "bot", "data", "mc_bot.db")
+    if not os.path.isfile(old_db) or os.path.exists(DB_PATH):
+        return
+    try:
+        os.makedirs(DB_DIR, exist_ok=True)
+        for suffix in ("", "-wal", "-shm"):
+            src = old_db + suffix
+            dst = DB_PATH + suffix
+            if os.path.isfile(src) and not os.path.exists(dst):
+                shutil.move(src, dst)
+    except OSError:
+        pass
+
+
+_migrate_legacy_db()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS binds (

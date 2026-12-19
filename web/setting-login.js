@@ -1,3 +1,43 @@
+/* 主题色（按钮） */
+function applyTheme(hex) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(String(hex || ''))) return;
+  var n = parseInt(hex.slice(1), 16);
+  var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  function mix(c, t, a) { return Math.round(c + (t - c) * a); }
+  function h2(v) { return v.toString(16).padStart(2, '0'); }
+  var dark = '#' + h2(mix(r, 0, 0.18)) + h2(mix(g, 0, 0.18)) + h2(mix(b, 0, 0.18));
+  var light = '#' + h2(mix(r, 255, 0.18)) + h2(mix(g, 255, 0.18)) + h2(mix(b, 255, 0.18));
+  var soft = '#' + h2(mix(r, 255, 0.90)) + h2(mix(g, 255, 0.90)) + h2(mix(b, 255, 0.90));
+  var softer = '#' + h2(mix(r, 255, 0.97)) + h2(mix(g, 255, 0.97)) + h2(mix(b, 255, 0.97));
+  var border = '#' + h2(mix(r, 255, 0.75)) + h2(mix(g, 255, 0.75)) + h2(mix(b, 255, 0.75));
+  var borderSoft = '#' + h2(mix(r, 255, 0.88)) + h2(mix(g, 255, 0.88)) + h2(mix(b, 255, 0.88));
+  var st = document.documentElement.style;
+  st.setProperty('--theme', hex);
+  st.setProperty('--theme-dark', dark);
+  st.setProperty('--theme-light', light);
+  st.setProperty('--theme-rgb', r + ', ' + g + ', ' + b);
+  st.setProperty('--theme-soft', soft);
+  st.setProperty('--theme-softer', softer);
+  st.setProperty('--theme-border', border);
+  st.setProperty('--theme-border-soft', borderSoft);
+}
+(function () {
+  try {
+    fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      var c = d && d.config;
+      if (c && c.theme_color) applyTheme(c.theme_color);
+    }).catch(function () {});
+  } catch (e) {}
+  function bind() {
+    var el = document.getElementById('themeColor');
+    if (el && !el.__themeBound) {
+      el.__themeBound = true;
+      el.addEventListener('change', function () { applyTheme(el.value); });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();
+})();
+
 // 配置入口页：首次注册（仅第一次有效）或登录，成功后跳转配置页
 (() => {
   const toast = document.getElementById('toast');
@@ -15,6 +55,28 @@
 
   let toastTimer = 0;
   let adminToken = sessionStorage.getItem('adminToken') || '';
+
+  async function checkLockStatus() {
+    try {
+      const resp = await fetch('/api/setting/status', { cache: 'no-store' });
+      const data = await resp.json();
+      const warn = document.getElementById('lockWarn');
+      if (!warn) return;
+      const apiLocked = !!(data && data.api_key_locked);
+      const loginLocked = !!(data && data.login_locked);
+      const parts = [];
+      if (apiLocked) parts.push('插件 API Key 认证已锁定（可在配置页解除，或重启服务）');
+      if (loginLocked) parts.push('管理员登录已锁定（' + ((data && data.login_lock_remain) || 0) + ' 秒后可重试）');
+      if (parts.length) {
+        warn.hidden = false;
+        warn.textContent = '⚠ 安全告警：' + parts.join('；');
+      } else {
+        warn.hidden = true;
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+  checkLockStatus();
+  setInterval(checkLockStatus, 3000);
 
   function showToast(message, duration = 2400) {
     toast.textContent = message;

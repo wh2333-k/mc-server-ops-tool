@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/setting.css">
 </head>
 <body>
-  <img class="page-bg" id="bg" alt="" aria-hidden="true">
+  <img class="page-bg" id="bg" src="/assets/default-bg.jpg" alt="" aria-hidden="true">
 
   <div class="app" id="stepConfig">
     <aside class="sidebar">
@@ -33,12 +33,17 @@
           <span class="nav__icon">✎</span><span class="nav__label">找回密码审批</span>
         </button>
 
+        <button class="tab nav__item" type="button" data-tab="logins">
+          <span class="nav__icon">▤</span><span class="nav__label">登录记录</span>
+        </button>
+
         <button class="tab nav__item" type="button" data-tab="plugin">
           <span class="nav__icon">⚙</span><span class="nav__label">插件设置</span>
         </button>
       </nav>
 
       <div class="sidebar__footer">
+        <a class="logout" id="updateCheckBtn" href="#">检查更新</a>
         <a class="logout" id="logoutLink" href="#">退出登录</a>
       </div>
     </aside>
@@ -49,6 +54,11 @@
         <h1 class="topbar__title" id="pageTitle">基础设置</h1>
       </header>
 
+      <div class="lock-warn" id="lockWarn" hidden></div>
+      <div class="lock-unlock-row" id="lockUnlockRow" hidden>
+        <button class="btn btn--ghost" type="button" id="unlockBtn">解除锁定</button>
+      </div>
+
       <div class="content">
         <!-- 基础设置 -->
         <section class="tab-panel card" id="tab-basic">
@@ -56,11 +66,21 @@
           <div class="fields">
             <div class="field"><label class="panel__label" for="loginTitle">标题文字</label><input class="panel__field" type="text" id="loginTitle"></div>
             <div class="field"><label class="panel__label" for="loginBtnText">登录按钮文字</label><input class="panel__field" type="text" id="loginBtnText"></div>
-            <div class="field"><label class="panel__label" for="bindBtnText">绑定按钮文字</label><input class="panel__field" type="text" id="bindBtnText"></div>
+            <div class="field"><label class="panel__label" for="bindBtnText">注册按钮文字</label><input class="panel__field" type="text" id="bindBtnText"></div>
             <div class="field"><label class="panel__label" for="findLinkText">找回密码链接文字</label><input class="panel__field" type="text" id="findLinkText"></div>
+            <div class="field"><label class="panel__label" for="publicUrl">网站公网地址（生成外部审批链接用）</label><input class="panel__field" type="text" id="publicUrl" placeholder="https://www.example.com"></div>
+            <div class="field"><label class="panel__label" for="themeColor">主题色（全站与启动器）</label>
+              <select class="panel__field" id="themeColor">
+                <option value="#12b886">青绿（默认）</option>
+                <option value="#3b82f6">蓝色</option>
+                <option value="#8b5cf6">紫色</option>
+                <option value="#ec4899">粉色</option>
+                <option value="#f97316">橙色</option>
+                <option value="#ef4444">红色</option>
+              </select></div>
           </div>
 
-          <h2 class="card__title card__title--sep">绑定页</h2>
+          <h2 class="card__title card__title--sep">注册页</h2>
           <div class="fields">
             <div class="field"><label class="panel__label" for="groupHint">加群提示文字</label><input class="panel__field" type="text" id="groupHint"></div>
             <div class="field"><label class="panel__label" for="groupID">QQ 群号</label><input class="panel__field" type="text" id="groupID"></div>
@@ -144,6 +164,35 @@
           <div class="actions">
             <button class="btn btn--ghost" type="button" id="resetRefreshBtn">刷新列表</button>
           </div>
+
+          <h2 class="card__title" style="margin-top:24px;">外部审批</h2>
+          <div class="fields">
+            <div class="field">
+              <label class="panel__label" for="reviewKeyInput">审批口令（给帮忙审核的人）</label>
+              <div class="review-key-row">
+                <input class="panel__field" id="reviewKeyInput" type="text" readonly placeholder="尚未生成">
+                <button class="btn btn--ghost" type="button" id="reviewKeyGenBtn">生成 / 重置</button>
+                <button class="btn btn--ghost" type="button" id="reviewKeyClearBtn">清除</button>
+              </div>
+              <span class="panel__label" id="reviewKeyHint">生成后把下面的链接发给对方：只暴露审批，不暴露配置。</span>
+            </div>
+            <div class="field">
+              <span class="panel__label">审批链接（把 127.0.0.2 换成你的公网地址）</span>
+              <input class="panel__field" id="reviewLinkInput" type="text" readonly placeholder="生成口令后显示">
+            </div>
+          </div>
+        </section>
+
+        <!-- 登录记录 -->
+        <section class="tab-panel card" id="tab-logins" hidden>
+          <h2 class="card__title">玩家登录记录</h2>
+          <div class="fields">
+            <div class="field"><span class="panel__label">状态</span><span class="panel__label" id="loginsHint">加载中…</span></div>
+          </div>
+          <div id="loginsList"></div>
+          <div class="actions">
+            <button class="btn btn--ghost" type="button" id="loginsRefreshBtn">刷新列表</button>
+          </div>
         </section>
 
         <!-- 插件设置 -->
@@ -169,6 +218,29 @@
       </div>
     </main>
   </div>
+
+    <div class="modal-mask" id="unlockModal" hidden>
+      <div class="modal">
+        <div class="modal__title">⚠ 解除安全锁定</div>
+        <p class="modal__text">解除后，插件 API Key 的失败锁定会被清除，针对它的暴力尝试将重新可以开始。确定要解除吗？</p>
+        <div class="modal__actions">
+          <button class="btn btn--ghost" type="button" id="unlockCancelBtn">取消</button>
+          <button class="btn btn--primary" type="button" id="unlockConfirmBtn">确认解除</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-mask" id="updateModal" hidden>
+      <div class="modal modal--wide">
+        <div class="modal__title" id="updateTitle" style="color:var(--theme-dark);">发现新版本</div>
+        <div class="modal__version" id="updateVersion"></div>
+        <div class="modal__body" id="updateBody"></div>
+        <div class="modal__actions">
+          <button class="btn btn--primary" type="button" id="updateOpenBtn">打开 GitHub Release</button>
+          <button class="btn btn--ghost" type="button" id="updateCloseBtn">关闭</button>
+        </div>
+      </div>
+    </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/setting-config.js"></script>

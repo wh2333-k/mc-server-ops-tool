@@ -1,6 +1,46 @@
+/* 主题色（按钮） */
+function applyTheme(hex) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(String(hex || ''))) return;
+  var n = parseInt(hex.slice(1), 16);
+  var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  function mix(c, t, a) { return Math.round(c + (t - c) * a); }
+  function h2(v) { return v.toString(16).padStart(2, '0'); }
+  var dark = '#' + h2(mix(r, 0, 0.18)) + h2(mix(g, 0, 0.18)) + h2(mix(b, 0, 0.18));
+  var light = '#' + h2(mix(r, 255, 0.18)) + h2(mix(g, 255, 0.18)) + h2(mix(b, 255, 0.18));
+  var soft = '#' + h2(mix(r, 255, 0.90)) + h2(mix(g, 255, 0.90)) + h2(mix(b, 255, 0.90));
+  var softer = '#' + h2(mix(r, 255, 0.97)) + h2(mix(g, 255, 0.97)) + h2(mix(b, 255, 0.97));
+  var border = '#' + h2(mix(r, 255, 0.75)) + h2(mix(g, 255, 0.75)) + h2(mix(b, 255, 0.75));
+  var borderSoft = '#' + h2(mix(r, 255, 0.88)) + h2(mix(g, 255, 0.88)) + h2(mix(b, 255, 0.88));
+  var st = document.documentElement.style;
+  st.setProperty('--theme', hex);
+  st.setProperty('--theme-dark', dark);
+  st.setProperty('--theme-light', light);
+  st.setProperty('--theme-rgb', r + ', ' + g + ', ' + b);
+  st.setProperty('--theme-soft', soft);
+  st.setProperty('--theme-softer', softer);
+  st.setProperty('--theme-border', border);
+  st.setProperty('--theme-border-soft', borderSoft);
+}
+(function () {
+  try {
+    fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      var c = d && d.config;
+      if (c && c.theme_color) applyTheme(c.theme_color);
+    }).catch(function () {});
+  } catch (e) {}
+  function bind() {
+    var el = document.getElementById('themeColor');
+    if (el && !el.__themeBound) {
+      el.__themeBound = true;
+      el.addEventListener('change', function () { applyTheme(el.value); });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();
+})();
+
 // 绑定页交互：设置密码 -> 生成验证码 -> 群内 /绑定 -> 轮询绑定结果
 (() => {
-  const isTest = new URLSearchParams(window.location.search).get('test') === '1' || !!sessionStorage.getItem('testMode');
+  const isTest = new URLSearchParams(window.location.search).get('test') === '1';
   if (isTest) {
     const testBack = document.getElementById('testBackLink');
     if (testBack) testBack.hidden = false;
@@ -19,6 +59,10 @@
   const backLink = document.getElementById('backLink');
   const backLink2 = document.getElementById('backLink2');
   const stepJoin = document.getElementById('stepJoin');
+  const noticeStep = document.getElementById('noticeStep');
+  const noticeHint = document.getElementById('noticeHint');
+  const noticeActionBtn = document.getElementById('noticeActionBtn');
+  const backLink4 = document.getElementById('backLink4');
   const joinBtn = document.getElementById('joinBtn');
   const joinedBtn = document.getElementById('joinedBtn');
   const toast = document.getElementById('toast');
@@ -94,6 +138,7 @@
           hint.textContent = cfg.bind_join_hint;
         }
       }
+      botEnabled = !!cfg.bot_enabled;
     } catch (error) {
       // 保持默认
     }
@@ -110,6 +155,8 @@
       const data = await resp.json();
       if (data && data.success && data.username) {
         username.value = data.username;
+        hasPassword = !!data.has_password;
+        enterPage();
       } else {
         showToast('未找到该令牌对应的玩家');
       }
@@ -171,6 +218,58 @@
   // 加群链接（双端通用：手机/电脑浏览器都能打开加群页）
   let QQ_GROUP_ID = '';
   let QQ_GROUP_URL = '';
+  let botEnabled = false;
+  let hasPassword = false;
+
+  function showNotice(text, actionText) {
+    bindForm.hidden = true;
+    stepJoin.hidden = true;
+    codeStep.hidden = true;
+    noticeStep.hidden = false;
+    noticeHint.textContent = text;
+    if (actionText) {
+      noticeActionBtn.hidden = false;
+      noticeActionBtn.textContent = actionText;
+    } else {
+      noticeActionBtn.hidden = true;
+    }
+  }
+
+  function enterPage() {
+    if (!token) {
+      return;
+    }
+    if (hasPassword) {
+      if (botEnabled) {
+        showNotice('该账号已注册。如尚未绑定 QQ，可绑定后接收登录确认。', '绑定 QQ');
+      } else {
+        showNotice('该账号已注册，请返回登录。忘记密码请用「找回密码」。', '');
+      }
+    }
+  }
+
+  async function startQqBind() {
+    if (!token) {
+      showToast('请通过游戏内的链接打开此页面');
+      return;
+    }
+    const uname = username.value.trim();
+    if (!uname) {
+      showToast('未读取到用户名');
+      return;
+    }
+    showToast('正在生成验证码…');
+    const generated = await postJson('/api/bind-code', {
+      token: token,
+      username: uname,
+    });
+    if (!generated.ok) {
+      showToast((generated.data && generated.data.message) || '验证码生成失败');
+      return;
+    }
+    noticeStep.hidden = true;
+    showJoin(generated.data.code);
+  }
 
   function showJoin(code) {
     pendingCode = code;
@@ -221,8 +320,13 @@
       return;
     }
 
-    // 注册不再强制绑定 QQ 群（跳过验证码步骤）
     submitBtn.disabled = false;
+    if (botEnabled) {
+      showToast('密码已保存，注册成功；接下来绑定 QQ', 3000);
+      startQqBind();
+      return;
+    }
+    // 未启用机器人：注册完成，直接返回登录
     bindForm.hidden = true;
     codeStep.classList.add('is-done');
     document.getElementById('codeLabel').hidden = true;
@@ -251,6 +355,7 @@
   });
 
   submitBtn.addEventListener('click', submit);
+  noticeActionBtn.addEventListener('click', startQqBind);
   confirm.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       submit();
@@ -265,7 +370,9 @@
   if (backLink3) {
     backLink3.href = backUrl;
   }
+  if (backLink4) {
+    backLink4.href = backUrl;
+  }
   loadRandomBackground();
-  applyConfig();
-  loadPlayerId();
+  applyConfig().then(loadPlayerId);
 })();

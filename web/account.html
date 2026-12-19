@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>我的账号</title>
+  <link rel="stylesheet" href="account.css">
+</head>
+<body>
+  <div class="stage">
+    <img class="stage__bg" id="bg" alt="" draggable="false">
+
+    <section class="panel">
+      <h1 class="panel__title">我的账号</h1>
+
+      <div class="account-step" id="stepLogin">
+        <p class="account-hint" id="loginHint">用账号密码登录后可以查看绑定与登录记录</p>
+        <label class="panel__label" for="accUsername">游戏账号</label>
+        <input class="panel__field" type="text" id="accUsername" autocomplete="username" placeholder="游戏账号">
+        <label class="panel__label" for="accPassword">密码</label>
+        <input class="panel__field" type="password" id="accPassword" autocomplete="current-password" placeholder="密码">
+        <button class="panel__submit" type="button" id="loginSubmitBtn">登录</button>
+        <a class="panel__back" href="index.html" id="backLink">返回登录</a>
+      </div>
+
+      <div class="account-step" id="stepInfo" hidden>
+        <div class="account-row">
+          <span class="account-label">账号</span>
+          <span class="account-value" id="accName"></span>
+        </div>
+        <div class="account-row">
+          <span class="account-label">QQ 绑定</span>
+          <span class="account-value" id="qqBindState">—</span>
+        </div>
+        <div class="account-actions">
+          <button class="btn-secondary" type="button" id="unbindBtn" hidden>解绑 QQ</button>
+          <button class="btn-secondary" type="button" id="bindBtn" hidden>绑定 QQ</button>
+          <button class="btn-secondary" type="button" id="changePwdBtn">修改密码</button>
+          <button class="btn-secondary" type="button" id="logoutBtn">退出登录</button>
+        </div>
+
+        <h2 class="account-subtitle">最近登录记录</h2>
+        <div class="account-logs" id="logList">
+          <p class="account-empty">暂无登录记录</p>
+        </div>
+      </div>
+
+      <div class="account-step" id="stepFail" hidden>
+        <p class="account-hint" id="failHint">登录已过期</p>
+        <button class="panel__submit" type="button" id="reloginBtn">重新登录</button>
+        <a class="panel__back" href="index.html">返回登录</a>
+      </div>
+    </section>
+
+    <div class="credit">背景图来源于网络，非商用，若侵权请联系腐竹删除</div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+  <script src="account.js"></script>
+</body>
+</html>
