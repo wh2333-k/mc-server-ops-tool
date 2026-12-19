@@ -95,7 +95,7 @@ _migrate_legacy_data(DATA_DIR)
 BOT_DB = os.environ.get("BOT_DB", str(DATA_DIR / "mc_bot.db"))
 HOST = os.environ.get("SITE_HOST", "0.0.0.0")
 PORT = int(os.environ.get("SITE_PORT", "8080"))
-APP_VERSION = "V1.01"
+APP_VERSION = "V1.02"
 GITHUB_REPO = "wh2333-k/mc-server-ops-tool"
 _update_cache = {"ts": 0.0, "data": None}
 
