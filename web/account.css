@@ -69,6 +69,25 @@
   color: var(--theme-dark);
 }
 
+.account-row--former .account-value {
+  font-size: 12px;
+  font-weight: 400;
+  color: #7b8792;
+}
+
+.id-change-form {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(var(--theme-rgb), 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.id-change-form[hidden] {
+  display: none;
+}
+
 .account-subtitle {
   margin: 18px 0 8px;
   font-size: 15px;

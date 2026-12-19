@@ -50,6 +50,15 @@ function applyTheme(hex) {
   const changePwdBtn = document.getElementById('changePwdBtn');
   const logoutBtn = document.getElementById('logoutBtn');
   const logList = document.getElementById('logList');
+  const formerNamesRow = document.getElementById('formerNamesRow');
+  const formerNames = document.getElementById('formerNames');
+  const idChangeState = document.getElementById('idChangeState');
+  const changeIdBtn = document.getElementById('changeIdBtn');
+  const idChangeForm = document.getElementById('idChangeForm');
+  const newIdInput = document.getElementById('newIdInput');
+  const changeIdPassword = document.getElementById('changeIdPassword');
+  const changeIdSubmitBtn = document.getElementById('changeIdSubmitBtn');
+  const changeIdCancelBtn = document.getElementById('changeIdCancelBtn');
   let toastTimer = 0;
 
   const params = new URLSearchParams(window.location.search);
@@ -157,6 +166,35 @@ function applyTheme(hex) {
         unbindBtn.hidden = true;
         bindBtn.hidden = false;
       }
+      const former = data.former_names || [];
+      if (former.length) {
+        formerNamesRow.hidden = false;
+        formerNames.textContent = former.map(function (item) {
+          return item.name + '（' + formatTime(item.changed_at).slice(0, 10) + '）';
+        }).join('、');
+      } else {
+        formerNamesRow.hidden = true;
+        formerNames.textContent = '';
+      }
+      const remain = Number(data.id_change_cooldown_remaining || 0);
+      const pending = data.pending_id_change || null;
+      if (pending) {
+        idChangeState.hidden = false;
+        idChangeState.textContent = '已提交改名申请：' + data.username + ' → ' + pending.new_name + '，等待管理员审批';
+        changeIdBtn.disabled = true;
+      } else if (remain > 0) {
+        const days = Math.ceil(remain / 86400);
+        idChangeState.hidden = false;
+        idChangeState.textContent = '距下次可修改游戏 ID 还有 ' + days + ' 天（30 天只能改一次）';
+        changeIdBtn.disabled = true;
+      } else {
+        idChangeState.hidden = true;
+        idChangeState.textContent = '';
+        changeIdBtn.disabled = false;
+      }
+      idChangeForm.hidden = true;
+      newIdInput.value = '';
+      changeIdPassword.value = '';
       showStep('info');
       loadLogins();
     } catch (error) {
@@ -242,6 +280,44 @@ function applyTheme(hex) {
     window.location.href = 'reset.html?token=' + encodeURIComponent(token) + (isTest ? '&test=1' : '');
   }
 
+  function toggleIdForm() {
+    idChangeForm.hidden = !idChangeForm.hidden;
+    if (!idChangeForm.hidden) {
+      newIdInput.focus();
+    }
+  }
+
+  async function submitIdChange() {
+    const newName = newIdInput.value.trim();
+    const password = changeIdPassword.value;
+    if (!newName || !password) {
+      showToast('请输入新游戏 ID 和当前密码');
+      return;
+    }
+    changeIdSubmitBtn.disabled = true;
+    try {
+      const resp = await fetch('/api/account/id/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: token, password: password, new_name: newName }),
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data || !data.success) {
+        showToast((data && data.message) || '提交失败');
+        return;
+      }
+      showToast('申请已提交，等待管理员审批');
+      idChangeForm.hidden = true;
+      newIdInput.value = '';
+      changeIdPassword.value = '';
+      await loadInfo();
+    } catch (error) {
+      showToast('无法连接服务器');
+    } finally {
+      changeIdSubmitBtn.disabled = false;
+    }
+  }
+
   async function doLogout() {
     try {
       await fetch('/api/account/logout', {
@@ -268,6 +344,16 @@ function applyTheme(hex) {
   bindBtn.addEventListener('click', goBind);
   changePwdBtn.addEventListener('click', goChangePwd);
   logoutBtn.addEventListener('click', doLogout);
+  changeIdBtn.addEventListener('click', toggleIdForm);
+  changeIdCancelBtn.addEventListener('click', function () {
+    idChangeForm.hidden = true;
+    newIdInput.value = '';
+    changeIdPassword.value = '';
+  });
+  changeIdSubmitBtn.addEventListener('click', submitIdChange);
+  changeIdPassword.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') submitIdChange();
+  });
 
   loadRandomBackground();
   loadInfo();

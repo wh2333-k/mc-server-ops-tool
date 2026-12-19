@@ -119,6 +119,9 @@ function applyTheme(hex) {
   const resetList = document.getElementById('resetList');
   const resetHint = document.getElementById('resetHint');
   const resetRefreshBtn = document.getElementById('resetRefreshBtn');
+  const idChangeList = document.getElementById('idChangeList');
+  const idChangeHint = document.getElementById('idChangeHint');
+  const idChangeRefreshBtn = document.getElementById('idChangeRefreshBtn');
   const loginsList = document.getElementById('loginsList');
   const loginsHint = document.getElementById('loginsHint');
   const loginsRefreshBtn = document.getElementById('loginsRefreshBtn');
@@ -197,7 +200,7 @@ function applyTheme(hex) {
     document.querySelectorAll('.tab-panel').forEach(function (panel) {
       panel.hidden = panel.id !== 'tab-' + name;
     });
-    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批', logins: '登录记录', stats: '数据统计', audit: '操作审计' };
+    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批', idchange: '改名审批', logins: '登录记录', stats: '数据统计', audit: '操作审计' };
     if (pageTitle) {
       pageTitle.textContent = titles[name] || '网站设置';
     }
@@ -212,6 +215,9 @@ function applyTheme(hex) {
     }
     if (name === 'audit') {
       loadAuditLogs();
+    }
+    if (name === 'idchange') {
+      loadIdRequests();
     }
     if (name === 'bot') {
       loadAnnounceStatus();
@@ -606,6 +612,62 @@ function applyTheme(hex) {
       row.appendChild(actions);
       resetList.appendChild(row);
     });
+  }
+
+  async function loadIdRequests() {
+    if (!idChangeList || !idChangeHint) return;
+    idChangeHint.textContent = '加载中…';
+    const { ok, data } = await api('/api/setting/id-requests');
+    if (!ok) {
+      idChangeHint.textContent = '读取失败';
+      return;
+    }
+    const list = (data && data.requests) || [];
+    if (!list.length) {
+      idChangeHint.textContent = '暂无待审批申请';
+      idChangeList.innerHTML = '';
+      return;
+    }
+    idChangeHint.textContent = '共 ' + list.length + ' 条待审批';
+    idChangeList.innerHTML = '';
+    list.forEach(function (item) {
+      const row = document.createElement('div');
+      row.className = 'field';
+      const label = document.createElement('span');
+      label.className = 'panel__label';
+      label.textContent = item.old_name + ' → ' + item.new_name + '（' + item.id + '）' +
+        (item.expired ? ' 已过期' : '');
+      row.appendChild(label);
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      const okBtn = document.createElement('button');
+      okBtn.className = 'btn btn--primary';
+      okBtn.textContent = '通过';
+      okBtn.disabled = !!item.expired;
+      okBtn.addEventListener('click', function () { decideIdChange(item.id, true); });
+      const noBtn = document.createElement('button');
+      noBtn.className = 'btn btn--ghost';
+      noBtn.textContent = '拒绝';
+      noBtn.disabled = !!item.expired;
+      noBtn.addEventListener('click', function () { decideIdChange(item.id, false); });
+      actions.appendChild(okBtn);
+      actions.appendChild(noBtn);
+      row.appendChild(actions);
+      idChangeList.appendChild(row);
+    });
+  }
+
+  async function decideIdChange(id, approve) {
+    const { ok, data } = await api('/api/setting/id-decide', {
+      method: 'POST',
+      body: JSON.stringify({ id: id, approve: approve }),
+    });
+    if (!ok) {
+      showToast((data && data.message) || '操作失败');
+      return;
+    }
+    showToast(approve ? '已通过改名申请' : '已拒绝改名申请');
+    loadIdRequests();
   }
 
   async function loadSettingLogins() {
@@ -1279,6 +1341,9 @@ function applyTheme(hex) {
   bgUploadBtn.addEventListener('click', doUploadBackground);
   if (resetRefreshBtn) {
     resetRefreshBtn.addEventListener('click', loadResetRequests);
+  }
+  if (idChangeRefreshBtn) {
+    idChangeRefreshBtn.addEventListener('click', loadIdRequests);
   }
   if (loginsRefreshBtn) {
     loginsRefreshBtn.addEventListener('click', loadSettingLogins);

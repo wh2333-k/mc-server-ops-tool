@@ -41,6 +41,10 @@
           <span class="nav__icon">▥</span><span class="nav__label">数据统计</span>
         </button>
 
+        <button class="tab nav__item" type="button" data-tab="idchange">
+          <span class="nav__icon">✎</span><span class="nav__label">改名审批</span>
+        </button>
+
         <button class="tab nav__item" type="button" data-tab="audit">
           <span class="nav__icon">☰</span><span class="nav__label">操作审计</span>
         </button>
@@ -233,6 +237,18 @@
               <span class="panel__label">审批链接（把 127.0.0.2 换成你的公网地址）</span>
               <input class="panel__field" id="reviewLinkInput" type="text" readonly placeholder="生成口令后显示">
             </div>
+          </div>
+        </section>
+
+        <!-- 改名审批 -->
+        <section class="tab-panel card" id="tab-idchange" hidden>
+          <h2 class="card__title">游戏 ID 改名审批</h2>
+          <div class="fields">
+            <div class="field"><span class="panel__label">状态</span><span class="panel__label" id="idChangeHint">加载中…</span></div>
+          </div>
+          <div id="idChangeList"></div>
+          <div class="actions">
+            <button class="btn btn--ghost" type="button" id="idChangeRefreshBtn">刷新列表</button>
           </div>
         </section>
 
