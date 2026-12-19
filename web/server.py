@@ -18,6 +18,7 @@ import re
 import secrets
 import sqlite3
 import ssl
+import socket
 import sys
 import threading
 import time
@@ -1468,6 +1469,93 @@ class SiteHandler(SimpleHTTPRequestHandler):
         sys.stdout.flush()
 
 
+_PROXY_V2_SIG = b"\r\n\r\n\x00\r\nQUIT\n"
+
+
+def _read_proxy_v2(sock, peer_addr):
+    """仅当对端是本机（frpc）且连接开头是 PROXY protocol v2 头时，消费它并返回真实 (ip, port)。"""
+    try:
+        peer_ip = peer_addr[0]
+    except Exception:
+        return None
+    if peer_ip not in ("127.0.0.1", "::1"):
+        return None
+    try:
+        sock.settimeout(2.0)
+        head = b""
+        while len(head) < 16:
+            chunk = sock.recv(16 - len(head), socket.MSG_PEEK)
+            if not chunk:
+                return None
+            head += chunk
+        if head[:12] != _PROXY_V2_SIG:
+            return None
+        ver_cmd = head[12]
+        fam_proto = head[13]
+        length = int.from_bytes(head[14:16], "big")
+        if (ver_cmd >> 4) != 2 or length > 1024:
+            return None
+        total = 16 + length
+        buf = b""
+        while len(buf) < total:
+            chunk = sock.recv(total - len(buf))
+            if not chunk:
+                return None
+            buf += chunk
+        payload = buf[16:]
+        if (fam_proto & 0x0F) == 0x01 and len(payload) >= 12:   # IPv4
+            ip = socket.inet_ntop(socket.AF_INET, payload[:4])
+            port = int.from_bytes(payload[8:10], "big")
+            return (ip, port)
+        if (fam_proto & 0x0F) == 0x02 and len(payload) >= 36:   # IPv6
+            ip = socket.inet_ntop(socket.AF_INET6, payload[:16])
+            port = int.from_bytes(payload[32:34], "big")
+            return (ip, port)
+        return None
+    except Exception:
+        return None
+    finally:
+        try:
+            sock.settimeout(None)
+        except Exception:
+            pass
+
+
+class _ProxyTLSHTTPServer(ThreadingHTTPServer):
+    """HTTPS 服务：先处理可选的 PROXY protocol v2 头，再逐个连接做 TLS 握手。"""
+
+    def __init__(self, *args, ssl_ctx=None, **kwargs):
+        self._ssl_ctx = ssl_ctx
+        super().__init__(*args, **kwargs)
+
+    def get_request(self):
+        sock, addr = super().get_request()
+        try:
+            real = _read_proxy_v2(sock, addr)
+            if real:
+                addr = real
+        except Exception:
+            pass
+        return sock, addr
+
+    def finish_request(self, request, client_address):
+        try:
+            conn = self._ssl_ctx.wrap_socket(request, server_side=True)
+        except Exception:
+            try:
+                request.close()
+            except Exception:
+                pass
+            return
+        try:
+            super().finish_request(conn, client_address)
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 def start_https():
     """若 web/certs/cert.pem 与 key.pem 存在，额外启动一个 HTTPS 端口（默认 8443）。"""
     cert = os.environ.get("HTTPS_CERT") or str(ROOT / "certs" / "cert.pem")
@@ -1476,11 +1564,10 @@ def start_https():
         return None
     port = int(os.environ.get("HTTPS_PORT", "8443"))
     try:
-        https_server = ThreadingHTTPServer((HOST, port), SiteHandler)
-        https_server.allow_setting = False
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(cert, key)
-        https_server.socket = ctx.wrap_socket(https_server.socket, server_side=True)
+        https_server = _ProxyTLSHTTPServer((HOST, port), SiteHandler, ssl_ctx=ctx)
+        https_server.allow_setting = False
     except Exception as e:
         print(f"[site] HTTPS 启动失败: {e}", flush=True)
         return None
