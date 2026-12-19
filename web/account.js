@@ -177,10 +177,10 @@ function applyTheme(hex) {
         formerNames.textContent = '';
       }
       const remain = Number(data.id_change_cooldown_remaining || 0);
-      const pending = data.pending_id_change || null;
+      const pending = data.pending_id_change;
       if (pending) {
         idChangeState.hidden = false;
-        idChangeState.textContent = '已提交改名申请：' + data.username + ' → ' + pending.new_name + '，等待管理员审批';
+        idChangeState.textContent = '修改游戏 ID 申请 ' + pending.id + '（' + data.username + ' → ' + pending.new_name + '）等待管理员审批';
         changeIdBtn.disabled = true;
       } else if (remain > 0) {
         const days = Math.ceil(remain / 86400);
@@ -192,6 +192,7 @@ function applyTheme(hex) {
         idChangeState.textContent = '';
         changeIdBtn.disabled = false;
       }
+      changeIdBtn.textContent = data.id_change_approval ? '提交改名申请' : '修改游戏 ID';
       idChangeForm.hidden = true;
       newIdInput.value = '';
       changeIdPassword.value = '';
@@ -306,7 +307,7 @@ function applyTheme(hex) {
         showToast((data && data.message) || '提交失败');
         return;
       }
-      showToast('申请已提交，等待管理员审批');
+      showToast((data && data.message) || '游戏 ID 已修改');
       idChangeForm.hidden = true;
       newIdInput.value = '';
       changeIdPassword.value = '';

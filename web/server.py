@@ -386,6 +386,7 @@ SITE_CONFIG_DEFAULTS = {
     "bind_code_ttl": "300",
     "reset_enabled": "1",
     "reset_ttl": "300",
+    "id_change_approval": "0",
     "public_url": "",
     "theme_color": "#12b886",
     # 机器人 / 插件相关（全部由配置页维护）
@@ -967,6 +968,14 @@ def _query_all(db_path, sql, args=()):
             con.close()
     except sqlite3.Error:
         return []
+
+
+def id_change_approval_enabled() -> bool:
+    """改游戏 ID 是否需要管理员审批（配置项，默认不需要；30 天冷却始终生效）。"""
+    try:
+        return str(get_site_config().get("id_change_approval", "0")) == "1"
+    except Exception:
+        return False
 
 
 def _name_in_use(name: str) -> bool:
@@ -1888,21 +1897,15 @@ class SiteHandler(SimpleHTTPRequestHandler):
         cooldown_remaining = (
             max(0, last_change + ID_CHANGE_COOLDOWN - int(time.time())) if last_change else 0
         )
-        pending_row = _query_one(
+        pending = _query_one(
             BOT_DB,
             "SELECT id, new_name, created_at FROM id_changes "
-            "WHERE account = ? COLLATE NOCASE AND status = 'pending' "
-            "ORDER BY created_at DESC LIMIT 1",
+            "WHERE account = ? COLLATE NOCASE AND status = 'pending' LIMIT 1",
             (username,),
         )
-        pending_change = (
-            {
-                "id": pending_row[0],
-                "new_name": pending_row[1],
-                "created_at": int(pending_row[2]),
-            }
-            if pending_row
-            else None
+        pending_id_change = (
+            {"id": pending[0], "new_name": pending[1], "created_at": int(pending[2])}
+            if pending else None
         )
         return self.send_json(200, {
             "success": True,
@@ -1911,7 +1914,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
             "qq_openid_masked": masked,
             "former_names": former_names,
             "id_change_cooldown_remaining": cooldown_remaining,
-            "pending_id_change": pending_change,
+            "pending_id_change": pending_id_change,
+            "id_change_approval": id_change_approval_enabled(),
         })
 
     def handle_account_logins(self, query):
@@ -1953,7 +1957,10 @@ class SiteHandler(SimpleHTTPRequestHandler):
         return self.send_json(200, {"success": True, "message": "已解绑 QQ"})
 
     def handle_account_id_request(self):
-        """玩家提交修改游戏 ID 申请：需当前密码，30 天一次，管理员审批。"""
+        """玩家自助修改游戏 ID：需当前密码，30 天一次且始终生效，保留曾用名。
+
+        开启“改名审批”时提交申请等待管理员处理；默认关闭时直接生效。
+        """
         body = self.read_json()
         if not isinstance(body, dict):
             return self.send_json(400, {"success": False, "message": "请求格式错误"})
@@ -1987,141 +1994,78 @@ class SiteHandler(SimpleHTTPRequestHandler):
             days = (remain + 86399) // 86400
             return self.send_json(400, {
                 "success": False,
-                "message": f"距上次改名未满 30 天，{days} 天后可再次申请",
-            })
-        pending = _query_one(
-            BOT_DB,
-            "SELECT id FROM id_changes WHERE account = ? COLLATE NOCASE AND status = 'pending' LIMIT 1",
-            (username,),
-        )
-        if pending:
-            return self.send_json(400, {
-                "success": False,
-                "message": "已有待审批的改名申请，请等待管理员处理",
+                "message": f"距上次改名未满 30 天，{days} 天后可再次修改",
             })
         if _name_in_use(new_name):
             return self.send_json(400, {"success": False, "message": "该游戏 ID 已被使用，请换一个"})
-        pending_name = _query_one(
-            BOT_DB,
-            "SELECT id FROM id_changes WHERE status = 'pending' AND new_name = ? COLLATE NOCASE LIMIT 1",
-            (new_name,),
-        )
-        if pending_name:
-            return self.send_json(400, {"success": False, "message": "该游戏 ID 已有待审批的改名申请"})
-        req_id = "ID-" + secrets.token_hex(6)
-        if not _execute(
-            BOT_DB,
-            "INSERT INTO id_changes(id, account, old_name, new_name, status, created_at, expires_at) "
-            "VALUES(?, ?, ?, ?, 'pending', ?, ?)",
-            (req_id, username, username, new_name, now, now + ID_CHANGE_REQUEST_TTL),
-        ):
-            return self.send_json(500, {"success": False, "message": "提交失败，请稍后再试"})
-        openid = lookup_bind_openid(username)
-        if openid:
-            queue_dm(openid, f"📝 已提交修改游戏 ID 申请：{username} → {new_name}，等待管理员审批。")
-        log_admin_audit(
-            "申请修改游戏 ID", username, f"申请将 {username} 改为 {new_name}",
-            actor="玩家", ip=self.client_address[0] if self.client_address else "",
-        )
-        return self.send_json(200, {"success": True, "id": req_id, "message": "申请已提交，等待管理员审批"})
-
-    def handle_setting_id_list(self):
-        if not self._admin_guard():
-            return
-        rows = _query_all(
-            BOT_DB,
-            "SELECT id, account, old_name, new_name, created_at, expires_at FROM id_changes "
-            "WHERE status = 'pending' ORDER BY created_at DESC",
-        )
-        now = int(time.time())
-        items = [
-            {
-                "id": r[0],
-                "account": r[1],
-                "old_name": r[2],
-                "new_name": r[3],
-                "created_at": int(r[4]),
-                "expires_at": int(r[5]),
-                "expired": int(r[5]) < now,
-            }
-            for r in rows
-        ]
-        return self.send_json(200, {"success": True, "requests": items})
-
-    def handle_setting_id_decide(self):
-        if not self._admin_guard():
-            return
-        body = self.read_json()
-        if not isinstance(body, dict):
-            return self.send_json(400, {"success": False, "message": "请求格式错误"})
-        req_id = str(body.get("id") or "").strip()
-        approve = bool(body.get("approve"))
-        if not req_id:
-            return self.send_json(400, {"success": False, "message": "缺少申请编号"})
-        row = _query_one(
-            BOT_DB,
-            "SELECT id, account, old_name, new_name, status, expires_at FROM id_changes WHERE id = ?",
-            (req_id,),
-        )
-        if not row:
-            return self.send_json(404, {"success": False, "message": "申请不存在"})
-        if row[4] != "pending":
-            return self.send_json(400, {"success": False, "message": "该申请已处理或已失效"})
-        now = int(time.time())
-        if approve and int(row[5]) < now:
-            _execute(BOT_DB, "UPDATE id_changes SET status = 'expired' WHERE id = ?", (req_id,))
-            return self.send_json(400, {"success": False, "message": "申请已过期"})
-        old_name = row[2]
-        new_name = row[3]
-        if approve:
-            last_row = _query_one(
+        ip = self.client_address[0] if self.client_address else ""
+        if id_change_approval_enabled():
+            pending = _query_one(
                 BOT_DB,
-                "SELECT changed_at FROM name_history WHERE account = ? COLLATE NOCASE "
-                "ORDER BY id DESC LIMIT 1",
-                (old_name,),
+                "SELECT id FROM id_changes WHERE account = ? COLLATE NOCASE "
+                "AND status = 'pending' LIMIT 1",
+                (username,),
             )
-            if last_row and int(last_row[0]) + ID_CHANGE_COOLDOWN > now:
-                return self.send_json(400, {"success": False, "message": "该账号距上次改名未满 30 天"})
-            if _name_in_use(new_name):
-                return self.send_json(400, {"success": False, "message": "目标游戏 ID 已被使用"})
-            other_pending = _query_one(
+            if pending:
+                return self.send_json(400, {
+                    "success": False,
+                    "message": "已有待审批的改名申请，请等待管理员处理",
+                })
+            pending_name = _query_one(
                 BOT_DB,
-                "SELECT id FROM id_changes WHERE status = 'pending' AND new_name = ? COLLATE NOCASE AND id != ? LIMIT 1",
-                (new_name, req_id),
+                "SELECT id FROM id_changes WHERE status = 'pending' "
+                "AND new_name = ? COLLATE NOCASE LIMIT 1",
+                (new_name,),
             )
-            if other_pending:
-                return self.send_json(400, {"success": False, "message": "该游戏 ID 已有其他待审批的改名申请"})
-            ok, msg = _apply_id_change(old_name, new_name)
+            if pending_name:
+                return self.send_json(400, {
+                    "success": False,
+                    "message": "该游戏 ID 已有待审批的改名申请",
+                })
+            req_id = "ID-" + secrets.token_hex(6)
+            ok = _execute(
+                BOT_DB,
+                "INSERT INTO id_changes (id, account, old_name, new_name, status, created_at, expires_at) "
+                "VALUES (?, ?, ?, ?, 'pending', ?, ?)",
+                (req_id, username, username, new_name, now, now + ID_CHANGE_REQUEST_TTL),
+            )
             if not ok:
-                print(f"[改名] 迁移失败: {old_name} -> {new_name}: {msg}", flush=True)
-                return self.send_json(500, {"success": False, "message": "改名失败，请稍后再试"})
-            status = "approved"
-            for rec in _account_sessions.values():
-                if rec.get("username") == old_name:
-                    rec["username"] = new_name
-        else:
-            status = "denied"
-        _execute(
-            BOT_DB,
-            "UPDATE id_changes SET status = ?, decided_at = ? WHERE id = ?",
-            (status, now, req_id),
-        )
-        openid = lookup_bind_openid(new_name if approve else old_name)
+                return self.send_json(500, {"success": False, "message": "提交申请失败，请稍后再试"})
+            openid = lookup_bind_openid(username)
+            if openid:
+                queue_dm(openid, f"📝 已提交修改游戏 ID 申请：{username} → {new_name}，等待管理员审批。")
+            log_admin_audit(
+                "申请修改游戏 ID", req_id,
+                f"{username} → {new_name}（玩家提交，等待管理员审批）",
+                actor="玩家", ip=ip,
+            )
+            print(f"[改名] 玩家提交改名申请: {username} -> {new_name} ({req_id})", flush=True)
+            return self.send_json(200, {
+                "success": True,
+                "id": req_id,
+                "message": "申请已提交，等待管理员审批",
+            })
+        ok, msg = _apply_id_change(username, new_name)
+        if not ok:
+            print(f"[改名] 迁移失败: {username} -> {new_name}: {msg}", flush=True)
+            return self.send_json(500, {"success": False, "message": "改名失败，请稍后再试"})
+        for rec in _account_sessions.values():
+            if rec.get("username") == username:
+                rec["username"] = new_name
+        openid = lookup_bind_openid(new_name)
         if openid:
-            if approve:
-                queue_dm(
-                    openid,
-                    f"✅ 修改游戏 ID 申请 {req_id} 已通过：{old_name} → {new_name}。登录游戏请使用新 ID。",
-                )
-            else:
-                queue_dm(openid, f"❌ 修改游戏 ID 申请 {req_id}（{old_name} → {new_name}）已被拒绝。")
+            queue_dm(openid, f"✅ 游戏 ID 已修改：{username} → {new_name}（30 天内不可再次修改）。")
         log_admin_audit(
-            "改名审批", req_id,
-            f"{old_name} → {new_name}：{'通过' if approve else '拒绝'}（管理员）",
-            ip=self.client_address[0] if self.client_address else "",
+            "修改游戏 ID", new_name, f"{username} → {new_name}（玩家自助，30 天冷却）",
+            actor="玩家", ip=ip,
         )
-        print(f"[改名] 管理员{'通过' if approve else '拒绝'}申请 {req_id}: {old_name} -> {new_name}", flush=True)
-        return self.send_json(200, {"success": True, "status": status, "old_name": old_name, "new_name": new_name})
+        print(f"[改名] 玩家自助改名: {username} -> {new_name}", flush=True)
+        return self.send_json(200, {
+            "success": True,
+            "username": new_name,
+            "old_name": username,
+            "message": "游戏 ID 已修改为 " + new_name,
+        })
 
     def handle_setting_logins(self):
         if not self._admin_guard():
@@ -2843,6 +2787,101 @@ class SiteHandler(SimpleHTTPRequestHandler):
         )
         return self.send_json(200, {"success": True, "status": status})
 
+    def handle_setting_id_list(self):
+        if not self._admin_guard():
+            return
+        rows = _query_all(
+            BOT_DB,
+            "SELECT id, account, old_name, new_name, status, created_at, expires_at "
+            "FROM id_changes WHERE status='pending' ORDER BY created_at DESC",
+        )
+        now = int(time.time())
+        items = []
+        for row in rows or []:
+            items.append({
+                "id": row[0],
+                "account": row[1],
+                "old_name": row[2],
+                "new_name": row[3],
+                "created_at": int(row[5]),
+                "expires_at": int(row[6]),
+                "expired": int(row[6]) < now,
+            })
+        return self.send_json(200, {"success": True, "requests": items})
+
+    def handle_setting_id_decide(self):
+        if not self._admin_guard():
+            return
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        req_id = str(body.get("id") or "").strip()
+        approve = bool(body.get("approve"))
+        if not req_id:
+            return self.send_json(400, {"success": False, "message": "缺少申请编号"})
+        row = _query_one(
+            BOT_DB,
+            "SELECT account, old_name, new_name, status, expires_at FROM id_changes WHERE id = ?",
+            (req_id,),
+        )
+        if not row:
+            return self.send_json(404, {"success": False, "message": "申请不存在"})
+        account, old_name, new_name, status, expires_at = row[0], row[1], row[2], row[3], row[4]
+        if status != "pending":
+            return self.send_json(400, {"success": False, "message": "该申请已处理或已失效"})
+        now = int(time.time())
+        ip = self.client_address[0] if self.client_address else ""
+        if int(expires_at) < now:
+            _execute(
+                BOT_DB,
+                "UPDATE id_changes SET status='expired', decided_at=? WHERE id=?",
+                (now, req_id),
+            )
+            return self.send_json(400, {"success": False, "message": "申请已过期"})
+        if not approve:
+            _execute(
+                BOT_DB,
+                "UPDATE id_changes SET status='denied', decided_at=? WHERE id=?",
+                (now, req_id),
+            )
+            openid = lookup_bind_openid(account)
+            if openid:
+                queue_dm(openid, f"❌ 修改游戏 ID 申请 {req_id}（{old_name} → {new_name}）已被管理员拒绝。")
+            log_admin_audit(
+                "改名审批", req_id, f"{old_name} → {new_name}：拒绝（管理员）", ip=ip,
+            )
+            return self.send_json(200, {"success": True, "status": "denied"})
+        last_row = _query_one(
+            BOT_DB,
+            "SELECT changed_at FROM name_history WHERE account = ? COLLATE NOCASE "
+            "ORDER BY id DESC LIMIT 1",
+            (account,),
+        )
+        if last_row and int(last_row[0]) + ID_CHANGE_COOLDOWN > now:
+            return self.send_json(400, {"success": False, "message": "该账号距上次改名未满 30 天，不能通过"})
+        if _name_in_use(new_name):
+            return self.send_json(400, {"success": False, "message": "目标游戏 ID 已被占用，不能通过"})
+        ok, msg = _apply_id_change(account, new_name)
+        if not ok:
+            print(f"[改名] 审批迁移失败: {account} -> {new_name}: {msg}", flush=True)
+            return self.send_json(500, {"success": False, "message": "改名失败，请稍后再试"})
+        for rec in _account_sessions.values():
+            if rec.get("username") == account:
+                rec["username"] = new_name
+        _execute(
+            BOT_DB,
+            "UPDATE id_changes SET status='approved', decided_at=? WHERE id=?",
+            (now, req_id),
+        )
+        openid = lookup_bind_openid(new_name)
+        if openid:
+            queue_dm(openid, f"✅ 修改游戏 ID 申请 {req_id} 已通过：{old_name} → {new_name}（30 天内不可再次修改）。")
+        log_admin_audit(
+            "改名审批", req_id, f"{old_name} → {new_name}：通过（管理员）", ip=ip,
+        )
+        print(f"[改名] 管理员通过: {old_name} -> {new_name} ({req_id})", flush=True)
+        return self.send_json(200, {"success": True, "status": "approved"})
+
     def handle_setting_config_get(self):
         if not self._admin_guard():
             return
@@ -2871,7 +2910,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 if not (30 <= number <= 3600):
                     return self.send_json(400, {"success": False, "message": f"{key} 需在 30-3600 秒之间"})
                 value = str(number)
-            if key == "reset_enabled":
+            if key in ("reset_enabled", "id_change_approval"):
                 value = "1" if value in ("1", "true", "on", "yes") else "0"
             cleaned[key] = value
         old = get_site_config()

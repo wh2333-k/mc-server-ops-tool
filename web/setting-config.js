@@ -71,6 +71,7 @@ function applyTheme(hex) {
     bind_code_ttl: document.getElementById('bindTTL'),
     reset_enabled: document.getElementById('resetEnabled'),
     reset_ttl: document.getElementById('resetTTL'),
+    id_change_approval: document.getElementById('idChangeApproval'),
     public_url: document.getElementById('publicUrl'),
     theme_color: document.getElementById('themeColor'),
   };
@@ -116,12 +117,13 @@ function applyTheme(hex) {
   const bgUploadBtn = document.getElementById('bgUploadBtn');
   const bgStatus = document.getElementById('bgStatus');
   const navReset = document.getElementById('navReset');
-  const resetList = document.getElementById('resetList');
-  const resetHint = document.getElementById('resetHint');
-  const resetRefreshBtn = document.getElementById('resetRefreshBtn');
+  const navIdChange = document.getElementById('navIdChange');
   const idChangeList = document.getElementById('idChangeList');
   const idChangeHint = document.getElementById('idChangeHint');
   const idChangeRefreshBtn = document.getElementById('idChangeRefreshBtn');
+  const resetList = document.getElementById('resetList');
+  const resetHint = document.getElementById('resetHint');
+  const resetRefreshBtn = document.getElementById('resetRefreshBtn');
   const loginsList = document.getElementById('loginsList');
   const loginsHint = document.getElementById('loginsHint');
   const loginsRefreshBtn = document.getElementById('loginsRefreshBtn');
@@ -216,11 +218,11 @@ function applyTheme(hex) {
     if (name === 'audit') {
       loadAuditLogs();
     }
-    if (name === 'idchange') {
-      loadIdRequests();
-    }
     if (name === 'bot') {
       loadAnnounceStatus();
+    }
+    if (name === 'idchange') {
+      loadIdRequests();
     }
   }
 
@@ -317,6 +319,12 @@ function applyTheme(hex) {
     fields.bind_code_ttl.value = cfg.bind_code_ttl || '300';
     fields.reset_enabled.checked = cfg.reset_enabled === '1';
     fields.reset_ttl.value = cfg.reset_ttl || '300';
+    if (fields.id_change_approval) {
+      fields.id_change_approval.checked = cfg.id_change_approval === '1';
+    }
+    if (navIdChange) {
+      navIdChange.hidden = cfg.id_change_approval !== '1';
+    }
     fields.public_url.value = cfg.public_url || '';
     fields.theme_color.value = cfg.theme_color || '#12b886';
     applyTheme(cfg.theme_color || '#12b886');
@@ -371,6 +379,7 @@ function applyTheme(hex) {
       bind_code_ttl: fields.bind_code_ttl.value.trim(),
       reset_enabled: fields.reset_enabled.checked ? '1' : '0',
       reset_ttl: fields.reset_ttl.value.trim(),
+      id_change_approval: (fields.id_change_approval && fields.id_change_approval.checked) ? '1' : '0',
       public_url: fields.public_url.value.trim(),
       theme_color: fields.theme_color.value,
     };
@@ -615,8 +624,6 @@ function applyTheme(hex) {
   }
 
   async function loadIdRequests() {
-    if (!idChangeList || !idChangeHint) return;
-    idChangeHint.textContent = '加载中…';
     const { ok, data } = await api('/api/setting/id-requests');
     if (!ok) {
       idChangeHint.textContent = '读取失败';
@@ -635,8 +642,7 @@ function applyTheme(hex) {
       row.className = 'field';
       const label = document.createElement('span');
       label.className = 'panel__label';
-      label.textContent = item.old_name + ' → ' + item.new_name + '（' + item.id + '）' +
-        (item.expired ? ' 已过期' : '');
+      label.textContent = item.account + '：' + item.old_name + ' → ' + item.new_name + '（' + item.id + '）' + (item.expired ? ' 已过期' : '');
       row.appendChild(label);
       const actions = document.createElement('div');
       actions.className = 'actions';

@@ -33,16 +33,16 @@
           <span class="nav__icon">✎</span><span class="nav__label">找回密码审批</span>
         </button>
 
+        <button class="tab nav__item" type="button" data-tab="idchange" id="navIdChange" hidden>
+          <span class="nav__icon">✎</span><span class="nav__label">改名审批</span>
+        </button>
+
         <button class="tab nav__item" type="button" data-tab="logins">
           <span class="nav__icon">▤</span><span class="nav__label">登录记录</span>
         </button>
 
         <button class="tab nav__item" type="button" data-tab="stats">
           <span class="nav__icon">▥</span><span class="nav__label">数据统计</span>
-        </button>
-
-        <button class="tab nav__item" type="button" data-tab="idchange">
-          <span class="nav__icon">✎</span><span class="nav__label">改名审批</span>
         </button>
 
         <button class="tab nav__item" type="button" data-tab="audit">
@@ -114,6 +114,10 @@
               <label class="check"><input type="checkbox" id="resetEnabled"><span>开启</span></label>
             </div>
             <div class="field"><label class="panel__label" for="resetTTL">审批时限（秒）</label><input class="panel__field" type="number" id="resetTTL" min="30" max="3600"></div>
+            <div class="field field--check">
+              <span class="panel__label">游戏 ID 改名需要管理员审批（30 天冷却始终生效）</span>
+              <label class="check"><input type="checkbox" id="idChangeApproval"><span>开启</span></label>
+            </div>
           </div>
 
           <h2 class="card__title card__title--sep">背景图</h2>
@@ -240,9 +244,9 @@
           </div>
         </section>
 
-        <!-- 改名审批 -->
+        <!-- 改名审批（仅开启审批时显示） -->
         <section class="tab-panel card" id="tab-idchange" hidden>
-          <h2 class="card__title">游戏 ID 改名审批</h2>
+          <h2 class="card__title">改名审批</h2>
           <div class="fields">
             <div class="field"><span class="panel__label">状态</span><span class="panel__label" id="idChangeHint">加载中…</span></div>
           </div>
