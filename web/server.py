@@ -435,6 +435,39 @@ def _login_clear_fail(key):
     _login_failures.pop(key, None)
 
 SAP_API_KEY = os.environ.get("SAP_API_KEY", "")
+API_KEY_OLD_GRACE_SECONDS = 86400
+
+
+def _old_api_key_valid(provided):
+    """检查是否命中 24 小时宽限期内的旧 API Key；到期自动清理。"""
+    if not provided:
+        return False
+    try:
+        rows = _query_all(
+            BOT_DB,
+            "SELECT key, value FROM config WHERE key IN "
+            "('site.sap_api_key_old', 'site.sap_api_key_old_expires')",
+        )
+    except Exception:
+        return False
+    data = dict(rows or [])
+    old = (data.get("site.sap_api_key_old") or "").strip()
+    try:
+        expires = int(data.get("site.sap_api_key_old_expires") or 0)
+    except (TypeError, ValueError):
+        expires = 0
+    if not old:
+        return False
+    if not expires or expires <= int(time.time()):
+        _execute(
+            BOT_DB,
+            "DELETE FROM config WHERE key IN "
+            "('site.sap_api_key_old', 'site.sap_api_key_old_expires')",
+            (),
+        )
+        return False
+    return hmac.compare_digest(provided, old)
+
 
 def _load_site_defaults():
     """从 data/site_defaults.py 加载个性化默认配置。"""
@@ -1158,6 +1191,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/setting/totp/disable":
             self.handle_setting_totp_disable()
             return
+        if parsed.path == "/api/setting/rotate-api-key":
+            self.handle_setting_rotate_api_key()
+            return
         if parsed.path == "/api/setting/plugin/file":
             self.handle_plugin_file_save()
             return
@@ -1481,6 +1517,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
         provided = auth[len("Bearer "):].strip() if auth.startswith("Bearer ") else ""
         expected = (SAP_API_KEY or "").strip()
         if expected and provided and hmac.compare_digest(provided, expected):
+            return True
+        if _old_api_key_valid(provided):
             return True
         _api_key_fail_count += 1
         if _api_key_fail_count >= API_KEY_MAX_FAILS:
@@ -2241,6 +2279,79 @@ class SiteHandler(SimpleHTTPRequestHandler):
             ip=self.client_address[0] if self.client_address else "",
         )
         return self.send_json(200, {"success": True, "backup": backup})
+
+    def handle_setting_rotate_api_key(self):
+        if not self._admin_guard():
+            return
+        global _api_key_fail_count, _api_key_lock_until
+        config = get_site_config()
+        plugin_dir = (config.get("plugin_dir") or PLUGIN_DEFAULT_DIR or "").strip()
+        if not plugin_dir:
+            return self.send_json(400, {"success": False, "message": "请先填写插件目录"})
+        config_path = Path(plugin_dir) / "config.yml"
+        if not path_within_roots(str(config_path), plugin_allowed_roots()):
+            return self.send_json(403, {"success": False, "message": "插件目录不在允许范围内"})
+        content, error = read_plugin_file(str(config_path))
+        if error:
+            return self.send_json(400, {"success": False, "message": "读取插件配置失败：" + error})
+        old_key = str(config.get("sap_api_key") or "").strip()
+        new_key = secrets.token_urlsafe(24)
+        pattern = re.compile(
+            r'(?m)^(\s*api-key\s*:\s*)(?:"[^"\r\n]*"|\'[^\'\r\n]*\'|[^\s#\r\n]+)'
+        )
+        new_content, count = pattern.subn(
+            lambda m: m.group(1) + '"' + new_key + '"', content, count=1
+        )
+        if count == 0:
+            return self.send_json(
+                400, {"success": False, "message": "插件 config.yml 中没有找到 api-key 字段"}
+            )
+        backup, error = write_plugin_file(str(config_path), new_content)
+        if error:
+            return self.send_json(500, {"success": False, "message": "写入插件配置失败：" + error})
+        now = int(time.time())
+        _execute(
+            BOT_DB,
+            "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)",
+            ("site.sap_api_key", new_key),
+        )
+        if old_key:
+            _execute(
+                BOT_DB,
+                "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)",
+                ("site.sap_api_key_old", old_key),
+            )
+            _execute(
+                BOT_DB,
+                "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)",
+                ("site.sap_api_key_old_expires", str(now + API_KEY_OLD_GRACE_SECONDS)),
+            )
+        else:
+            _execute(
+                BOT_DB,
+                "DELETE FROM config WHERE key IN "
+                "('site.sap_api_key_old', 'site.sap_api_key_old_expires')",
+                (),
+            )
+        _api_key_fail_count = 0
+        _api_key_lock_until = 0.0
+        apply_runtime_config()
+        log_admin_audit(
+            "轮换 API Key",
+            str(config_path),
+            "已生成新 Key 并写入插件 config.yml；旧 Key 保留 24 小时宽限期"
+            if old_key
+            else "已生成新 Key 并写入插件 config.yml",
+            ip=self.client_address[0] if self.client_address else "",
+        )
+        return self.send_json(
+            200,
+            {
+                "success": True,
+                "message": "API Key 已轮换并写入插件配置，旧 Key 24 小时内仍可用。"
+                           "请重启机器人以使用新 Key；插件可执行 /authadmin reload 或重启服务器。",
+            },
+        )
 
     def handle_public_config(self):
         config = get_site_config()

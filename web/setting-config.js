@@ -108,6 +108,8 @@ function applyTheme(hex) {
   const sapApiKey = document.getElementById('sapApiKey');
   const pluginDirCfg = document.getElementById('pluginDirCfg');
   const botSaveBtn = document.getElementById('botSaveBtn');
+  const rotateApiKeyBtn = document.getElementById('rotateApiKeyBtn');
+  const rotateApiKeyHint = document.getElementById('rotateApiKeyHint');
   const bgFile = document.getElementById('bgFile');
   const bgPickBtn = document.getElementById('bgPickBtn');
   const bgFileName = document.getElementById('bgFileName');
@@ -701,6 +703,21 @@ function applyTheme(hex) {
     showToast('机器人设置已保存（重启机器人后生效）');
   }
 
+  async function doRotateApiKey() {
+    if (!window.confirm('将自动生成新的 API Key 并写入插件 config.yml（旧 Key 24 小时内仍可用）。\n机器人需要重启后才会使用新 Key。确定继续吗？')) {
+      return;
+    }
+    rotateApiKeyBtn.disabled = true;
+    const { ok, data } = await api('/api/setting/rotate-api-key', { method: 'POST' });
+    rotateApiKeyBtn.disabled = false;
+    if (!ok) {
+      showToast((data && data.message) || '轮换失败');
+      return;
+    }
+    showToast((data && data.message) || 'API Key 已轮换');
+    loadConfig();
+  }
+
   async function loadAnnounceStatus() {
     const { ok, data } = await api('/api/setting/announce');
     if (!ok || !data || !announceHint) {
@@ -1147,6 +1164,9 @@ function applyTheme(hex) {
     totpDisableBtn.addEventListener('click', disableTotp);
   }
   botSaveBtn.addEventListener('click', doBotSave);
+  if (rotateApiKeyBtn) {
+    rotateApiKeyBtn.addEventListener('click', doRotateApiKey);
+  }
   if (announceSendBtn) {
     announceSendBtn.addEventListener('click', doAnnounceSend);
   }

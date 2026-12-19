@@ -178,8 +178,12 @@
           <h2 class="card__title card__title--sep">Minecraft 插件</h2>
           <div class="fields">
             <div class="field"><label class="panel__label" for="sapDb">玩家ID库路径</label><input class="panel__field" type="text" id="sapDb" placeholder="...\ServerAuthPlatform\data.db（可留空）"></div>
-            <div class="field"><label class="panel__label" for="sapApiKey">插件 API Key</label><input class="panel__field" type="text" id="sapApiKey" placeholder="与插件配置里的 api-key 一致"></div>
+            <div class="field"><label class="panel__label" for="sapApiKey">插件 API Key</label><input class="panel__field" type="password" id="sapApiKey" placeholder="与插件配置里的 api-key 一致" autocomplete="off"></div>
             <div class="field"><label class="panel__label" for="pluginDirCfg">插件目录</label><input class="panel__field" type="text" id="pluginDirCfg" placeholder="...\plugins\ServerAuthPlatform"></div>
+          </div>
+          <div class="actions actions--left">
+            <button class="btn btn--ghost" type="button" id="rotateApiKeyBtn">轮换 API Key</button>
+            <span class="panel__label" id="rotateApiKeyHint">自动生成新 Key 并写入插件 config.yml，旧 Key 24 小时内仍可用（不显示 Key）。</span>
           </div>
 
           <h2 class="card__title card__title--sep">群消息公告</h2>
