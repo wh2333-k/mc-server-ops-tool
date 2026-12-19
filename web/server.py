@@ -836,6 +836,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/setting/review-key":
             self.handle_setting_review_key_get()
             return
+        if parsed.path == "/api/setting/announce":
+            self.handle_setting_announce_get()
+            return
         if parsed.path == "/auth/ping":
             self.send_json(200, {"success": True})
             return
@@ -881,6 +884,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/setting/review-key":
             self.handle_setting_review_key_set()
+            return
+        if parsed.path == "/api/setting/announce":
+            self.handle_setting_announce_post()
             return
         if parsed.path == "/api/setting/unlock":
             self.handle_setting_unlock()
@@ -1500,6 +1506,57 @@ class SiteHandler(SimpleHTTPRequestHandler):
             print("[审批] 已生成外部审批口令", flush=True)
             return self.send_json(200, {"success": True, "key": key})
         return self.send_json(400, {"success": False, "message": "未知操作"})
+
+    # ---------- QQ 群公告 ----------
+    def handle_setting_announce_get(self):
+        if not self._admin_guard():
+            return
+        pending = _query_one(BOT_DB, "SELECT value FROM config WHERE key='announce_pending'")
+        done = _query_one(BOT_DB, "SELECT value FROM config WHERE key='announce_done'")
+        group = _query_one(BOT_DB, "SELECT value FROM config WHERE key='notify_group_openid'")
+        job = None
+        if pending and pending[0]:
+            try:
+                job = json.loads(pending[0])
+            except Exception:
+                job = None
+        return self.send_json(200, {
+            "success": True,
+            "announce": job,
+            "done_id": done[0] if done else "",
+            "group_ready": bool(group and group[0]),
+            "bot_enabled": BOT_ENABLED,
+        })
+
+    def handle_setting_announce_post(self):
+        if not self._admin_guard():
+            return
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        content = str(body.get("content") or "").strip()
+        if not content:
+            return self.send_json(400, {"success": False, "message": "公告内容不能为空"})
+        if len(content) > 1000:
+            return self.send_json(400, {"success": False, "message": "公告内容不能超过 1000 字"})
+        if not BOT_ENABLED:
+            return self.send_json(400, {"success": False, "message": "当前未启用 QQ 机器人"})
+        group = _query_one(BOT_DB, "SELECT value FROM config WHERE key='notify_group_openid'")
+        if not group or not group[0]:
+            return self.send_json(400, {"success": False, "message": "机器人尚未在群里捕获群 openid，请先在群里 @机器人 发任意消息"})
+        job = {"id": secrets.token_hex(8), "content": content, "created_at": int(time.time())}
+        _execute(
+            BOT_DB,
+            "INSERT OR REPLACE INTO config(key, value) VALUES('announce_pending', ?)",
+            (json.dumps(job, ensure_ascii=False),),
+        )
+        return self.send_json(200, {
+            "success": True,
+            "announce": job,
+            "done_id": "",
+            "group_ready": True,
+            "bot_enabled": BOT_ENABLED,
+        })
 
     def handle_review_list(self, query):
         key = (parse_qs(query).get("key") or [""])[0].strip()

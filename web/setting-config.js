@@ -108,6 +108,9 @@ function applyTheme(hex) {
   const loginsList = document.getElementById('loginsList');
   const loginsHint = document.getElementById('loginsHint');
   const loginsRefreshBtn = document.getElementById('loginsRefreshBtn');
+  const announceContent = document.getElementById('announceContent');
+  const announceSendBtn = document.getElementById('announceSendBtn');
+  const announceHint = document.getElementById('announceHint');
   const reviewKeyInput = document.getElementById('reviewKeyInput');
   const reviewLinkInput = document.getElementById('reviewLinkInput');
   const reviewKeyGenBtn = document.getElementById('reviewKeyGenBtn');
@@ -177,6 +180,9 @@ function applyTheme(hex) {
       openLoginsStream();
     } else {
       closeLoginsStream();
+    }
+    if (name === 'bot') {
+      loadAnnounceStatus();
     }
   }
 
@@ -265,6 +271,7 @@ function applyTheme(hex) {
     }
     loadPluginDir(defaultDir, true);
     setupResetReview();
+    loadAnnounceStatus();
     checkLockStatus();
     bindUpdateCheck();
     if (!window.__lockPoll) { window.__lockPoll = setInterval(checkLockStatus, 3000); }
@@ -595,6 +602,45 @@ function applyTheme(hex) {
     showToast('机器人设置已保存（重启机器人后生效）');
   }
 
+  async function loadAnnounceStatus() {
+    const { ok, data } = await api('/api/setting/announce');
+    if (!ok || !data || !announceHint) {
+      return;
+    }
+    const parts = [];
+    if (!data.bot_enabled) {
+      parts.push('未启用 QQ 机器人');
+    } else if (!data.group_ready) {
+      parts.push('机器人尚未在群里捕获群 openid（请先在群里 @机器人 发任意消息）');
+    }
+    if (data.announce && data.announce.id) {
+      parts.push(data.done_id === data.announce.id ? '最近公告已发送' : '最近公告等待发送…');
+    }
+    announceHint.textContent = parts.join('；') || '机器人已就绪，可发送公告';
+  }
+
+  async function doAnnounceSend() {
+    const content = (announceContent.value || '').trim();
+    if (!content) {
+      announceContent.focus();
+      showToast('请输入公告内容');
+      return;
+    }
+    announceSendBtn.disabled = true;
+    const { ok, data } = await api('/api/setting/announce', {
+      method: 'POST',
+      body: JSON.stringify({ content: content }),
+    });
+    announceSendBtn.disabled = false;
+    if (!ok) {
+      showToast((data && data.message) || '发送失败');
+      loadAnnounceStatus();
+      return;
+    }
+    showToast((data && data.message) || '已提交，机器人将发送到群');
+    loadAnnounceStatus();
+  }
+
   async function doAdminSave() {
     const account = newAccount.value.trim();
     const current = currentPassword.value;
@@ -900,6 +946,9 @@ function applyTheme(hex) {
 
   adminSaveBtn.addEventListener('click', doAdminSave);
   botSaveBtn.addEventListener('click', doBotSave);
+  if (announceSendBtn) {
+    announceSendBtn.addEventListener('click', doAnnounceSend);
+  }
   bgUploadBtn.addEventListener('click', doUploadBackground);
   if (resetRefreshBtn) {
     resetRefreshBtn.addEventListener('click', loadResetRequests);

@@ -1,6 +1,6 @@
 import os
 from nonebot import on_command
-from nonebot.adapters.qq import Bot, GroupAtMessageCreateEvent, Message, MessageSegment
+from nonebot.adapters.qq import Bot, C2CMessageCreateEvent, Message, MessageSegment
 from mcstatus import JavaServer
 
 from . import db
@@ -49,9 +49,8 @@ def query_status():
 
 
 @situation_cmd.handle()
-async def handle_situation(bot: Bot, event: GroupAtMessageCreateEvent):
-    group_openid = event.group_openid
-    _save_group_openid(group_openid)
+async def handle_situation(bot: Bot, event: C2CMessageCreateEvent):
+    openid = event.get_user_id()
     addr_str = f"{SERVER_ADDR}:{SERVER_PORT}"
     alive, latency, online, maxp, names = query_status()
 
@@ -62,19 +61,7 @@ async def handle_situation(bot: Bot, event: GroupAtMessageCreateEvent):
             f"状态：❌ 未运行 / 无法连接\n"
             f"如果你们实在想玩，就拷打拷打腐竹吧"
         )
-        if OWNER_OPENID:
-            # Markdown 消息内 <@openid> 触发真@（高亮+提示音）
-            try:
-                md = base + f"\n\n<@{OWNER_OPENID}>"
-                msg = Message()
-                msg.append(MessageSegment.markdown(md))
-                await bot.send_to_group(group_openid=group_openid, message=msg, msg_id=getattr(event, "id", None))
-            except Exception as e:
-                print(f"[server_situation] markdown发送失败，退回纯文本: {e}")
-                fallback = base + (f" @{OWNER_NAME}" if OWNER_OPENID else "")
-                await bot.post_group_messages(group_openid=group_openid, msg_type=0, content=fallback, msg_id=getattr(event, "id", None))
-        else:
-            await bot.post_group_messages(group_openid=group_openid, msg_type=0, content=base, msg_id=getattr(event, "id", None))
+        await bot.post_c2c_messages(openid=openid, msg_type=0, content=base, msg_id=getattr(event, "id", None))
         return
 
     msg = [
@@ -87,5 +74,5 @@ async def handle_situation(bot: Bot, event: GroupAtMessageCreateEvent):
     if names:
         msg.append(f"在线玩家：" + "、".join(names))
     msg.append("（延迟为服务器本地响应时间，实际网络延迟以你游戏内为准）")
-    await bot.post_group_messages(group_openid=group_openid, msg_type=0, content="\n".join(msg), msg_id=getattr(event, "id", None))
+    await bot.post_c2c_messages(openid=openid, msg_type=0, content="\n".join(msg), msg_id=getattr(event, "id", None))
 

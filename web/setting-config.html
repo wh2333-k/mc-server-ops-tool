@@ -149,6 +149,18 @@
             <div class="field"><label class="panel__label" for="pluginDirCfg">插件目录</label><input class="panel__field" type="text" id="pluginDirCfg" placeholder="...\plugins\ServerAuthPlatform"></div>
           </div>
 
+          <h2 class="card__title card__title--sep">群公告</h2>
+          <div class="fields">
+            <div class="field">
+              <label class="panel__label" for="announceContent">公告内容（发送到机器人所在的 QQ 群）</label>
+              <textarea class="panel__field" id="announceContent" rows="4" maxlength="1000" placeholder="输入要发送的群公告内容"></textarea>
+            </div>
+          </div>
+          <div class="actions actions--left">
+            <button class="btn btn--ghost" type="button" id="announceSendBtn">发送公告</button>
+            <span class="panel__label" id="announceHint">加载中…</span>
+          </div>
+
           <div class="actions">
             <button class="btn btn--primary" type="button" id="botSaveBtn">保存机器人设置</button>
           </div>
