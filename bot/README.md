@@ -20,4 +20,4 @@ http://127.0.0.2:8899/setting
 
 ## 数据
 
-data/mc_bot.db（首次运行自动创建空库）。
+项目根 `data/mc_bot.db`（首次运行自动创建空库；旧的 `bot/data/mc_bot.db` 会在启动时自动迁移）。

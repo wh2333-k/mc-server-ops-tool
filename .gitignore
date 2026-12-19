@@ -5,6 +5,7 @@ __pycache__/
 venv/
 
 # 运行数据（不要提交）
+/data/
 bot/data/
 *.db
 *.db-wal

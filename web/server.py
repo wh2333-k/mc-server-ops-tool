@@ -4,18 +4,21 @@
 
 运行：python server.py
 环境变量：
-  SITE_HOST  监听地址，默认 0.0.0.0
-  SITE_PORT  监听端口，默认 8899
-  SAP_DB     ServerAuthPlatform 的 data.db（token -> 玩家ID）
-  BOT_DB     QQ 机器人的 data/mc_bot.db（密码哈希，credentials 表）
+  SITE_HOST      监听地址，默认 0.0.0.0
+  SITE_PORT      监听端口，默认 8899
+  SAP_DB         ServerAuthPlatform 的 data.db（token -> 玩家ID）
+  SITE_DATA_DIR  用户数据目录，默认 <项目根>/data
+  BOT_DB         QQ 机器人的数据库，默认 <SITE_DATA_DIR>/mc_bot.db
 """
 import base64
 import hashlib
 import hmac
+import importlib.util
 import json
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import ssl
 import socket
@@ -28,11 +31,67 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent
+CODE_ROOT = ROOT.parent
 SAP_DB = os.environ.get("SAP_DB", "")
-BOT_DB = os.environ.get(
-    "BOT_DB",
-    str(ROOT.parent / "bot" / "data" / "mc_bot.db"),
-)
+
+
+def _resolve_data_dir() -> Path:
+    raw = os.environ.get("SITE_DATA_DIR", "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    return CODE_ROOT / "data"
+
+
+def _migrate_legacy_data(data_dir: Path) -> None:
+    """把旧位置的用户数据迁移到 data_dir；目标已存在时保留目标。"""
+    def move(src: Path, dst: Path) -> None:
+        if not src.is_file() or dst.exists():
+            return
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+            print(f"[data] 已迁移: {src} -> {dst}", flush=True)
+        except OSError as exc:
+            print(f"[data] 迁移失败: {src} ({exc})", flush=True)
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    # SQLite 数据库（含 WAL/SHM）
+    old_db = CODE_ROOT / "bot" / "data" / "mc_bot.db"
+    if old_db.is_file() and not (data_dir / "mc_bot.db").exists():
+        for suffix in ("", "-wal", "-shm"):
+            move(
+                CODE_ROOT / "bot" / "data" / ("mc_bot.db" + suffix),
+                data_dir / ("mc_bot.db" + suffix),
+            )
+    # HTTPS 证书
+    for name in ("cert.pem", "key.pem"):
+        move(CODE_ROOT / "web" / "certs" / name, data_dir / "certs" / name)
+    # 站点个性化默认配置
+    move(CODE_ROOT / "web" / "site_defaults.py", data_dir / "site_defaults.py")
+    # 背景图目录
+    old_bg = CODE_ROOT / "web" / "bj-yxy"
+    if old_bg.is_dir():
+        for src in sorted(old_bg.rglob("*")):
+            if src.is_file():
+                move(src, data_dir / "bj-yxy" / src.relative_to(old_bg))
+        try:
+            for sub in sorted(
+                (p for p in old_bg.rglob("*") if p.is_dir()),
+                key=lambda p: len(p.parts),
+                reverse=True,
+            ):
+                sub.rmdir()
+            old_bg.rmdir()
+        except OSError:
+            pass
+    # 启动器配置（旧位置在部署根或代码根）
+    for base in dict.fromkeys((data_dir.parent, CODE_ROOT)):
+        move(base / "launcher.json", data_dir / "launcher.json")
+
+
+DATA_DIR = _resolve_data_dir()
+_migrate_legacy_data(DATA_DIR)
+BOT_DB = os.environ.get("BOT_DB", str(DATA_DIR / "mc_bot.db"))
 HOST = os.environ.get("SITE_HOST", "0.0.0.0")
 PORT = int(os.environ.get("SITE_PORT", "8080"))
 APP_VERSION = "V1.01"
@@ -71,7 +130,7 @@ STATIC_EXTS = {
     ".woff", ".woff2", ".ttf",
 }
 
-BG_DIR = ROOT / "bj-yxy"
+BG_DIR = DATA_DIR / "bj-yxy"
 BG_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 
 
@@ -182,7 +241,7 @@ BIND_CODE_TTL = 300
 AUTH_TOKEN_TTL = 300
 TOKEN_ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
-# 通用默认值；个性化配置放在 site_defaults.py（该文件不参与代码同步）
+# 通用默认值；个性化配置放在 data/site_defaults.py（该文件不参与代码同步）
 TEST_USERNAME = "test"
 TEST_PASSWORD = "test1234"
 TEST_TOKEN_TTL = 300
@@ -253,10 +312,24 @@ def _login_clear_fail(key):
 
 SAP_API_KEY = os.environ.get("SAP_API_KEY", "")
 
-try:
-    import site_defaults as _local_defaults
-except ImportError:
-    _local_defaults = None
+def _load_site_defaults():
+    """从 data/site_defaults.py 加载个性化默认配置。"""
+    path = DATA_DIR / "site_defaults.py"
+    if not path.is_file():
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("site_defaults", str(path))
+        if spec is None or spec.loader is None:
+            return None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except Exception as exc:
+        print(f"[data] 读取 site_defaults.py 失败: {exc}", flush=True)
+        return None
+
+
+_local_defaults = _load_site_defaults()
 if _local_defaults is not None:
     SITE_CONFIG_DEFAULTS.update(getattr(_local_defaults, "SITE_CONFIG_DEFAULTS", {}))
     TEST_USERNAME = getattr(_local_defaults, "TEST_USERNAME", TEST_USERNAME)
@@ -597,6 +670,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlparse(self.path)
+        if parsed.path.startswith("/bj-yxy/"):
+            self.handle_background(parsed.path)
+            return
         if parsed.path == "/setting":
             if not self.is_local_request():
                 return self.send_json(403, {"success": False, "message": "配置页仅限本地访问"})
@@ -732,6 +808,39 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return json.loads(self.rfile.read(length).decode("utf-8"))
         except Exception:
             return None
+
+    def handle_background(self, path):
+        """从 data/bj-yxy 提供背景图静态文件。"""
+        name = unquote(path[len("/bj-yxy/"):])
+        if (
+            not name
+            or name in (".", "..")
+            or "/" in name
+            or "\\" in name
+            or Path(name).name != name
+        ):
+            return self.send_error(404)
+        ext = Path(name).suffix.lower()
+        if ext not in BG_EXTS:
+            return self.send_error(404)
+        file_path = BG_DIR / name
+        if not file_path.is_file():
+            return self.send_error(404)
+        try:
+            body = file_path.read_bytes()
+        except OSError:
+            return self.send_error(404)
+        content_type = {
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".png": "image/png",
+            ".webp": "image/webp",
+        }[ext]
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def handle_player(self, query):
         token = (parse_qs(query).get("token") or [""])[0].strip()
@@ -1557,9 +1666,9 @@ class _ProxyTLSHTTPServer(ThreadingHTTPServer):
 
 
 def start_https():
-    """若 web/certs/cert.pem 与 key.pem 存在，额外启动一个 HTTPS 端口（默认 8443）。"""
-    cert = os.environ.get("HTTPS_CERT") or str(ROOT / "certs" / "cert.pem")
-    key = os.environ.get("HTTPS_KEY") or str(ROOT / "certs" / "key.pem")
+    """若 data/certs/cert.pem 与 key.pem 存在，额外启动一个 HTTPS 端口（默认 8443）。"""
+    cert = os.environ.get("HTTPS_CERT") or str(DATA_DIR / "certs" / "cert.pem")
+    key = os.environ.get("HTTPS_KEY") or str(DATA_DIR / "certs" / "key.pem")
     if not (Path(cert).is_file() and Path(key).is_file()):
         return None
     port = int(os.environ.get("HTTPS_PORT", "8443"))

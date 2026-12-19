@@ -8,12 +8,16 @@
 用法：python guard_bot.py
 """
 import os
+import shutil
 import sys
 import time
 import subprocess
 import threading
+from pathlib import Path
 
 BOT_DIR = os.path.dirname(os.path.abspath(__file__))
+CODE_ROOT = Path(BOT_DIR).parent
+DATA_DIR = Path(os.environ.get("SITE_DATA_DIR") or (CODE_ROOT / "data"))
 PYTHON = sys.executable
 BOT_CMD = [PYTHON, os.path.join(BOT_DIR, "bot.py")]
 CHECK_INTERVAL = 5
@@ -27,6 +31,47 @@ _buf_lock = threading.Lock()
 
 def log(msg):
     print(f"{time.strftime('%H:%M:%S')} {TAG} {msg}", flush=True)
+
+
+def _migrate_legacy_data() -> None:
+    """把旧位置的用户数据迁移到 DATA_DIR；目标已存在时保留目标。"""
+    def move(src: Path, dst: Path) -> None:
+        if not src.is_file() or dst.exists():
+            return
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+        except OSError:
+            pass
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    old_db = CODE_ROOT / "bot" / "data" / "mc_bot.db"
+    if old_db.is_file() and not (DATA_DIR / "mc_bot.db").exists():
+        for suffix in ("", "-wal", "-shm"):
+            move(
+                CODE_ROOT / "bot" / "data" / ("mc_bot.db" + suffix),
+                DATA_DIR / ("mc_bot.db" + suffix),
+            )
+    for name in ("cert.pem", "key.pem"):
+        move(CODE_ROOT / "web" / "certs" / name, DATA_DIR / "certs" / name)
+    move(CODE_ROOT / "web" / "site_defaults.py", DATA_DIR / "site_defaults.py")
+    old_bg = CODE_ROOT / "web" / "bj-yxy"
+    if old_bg.is_dir():
+        for src in sorted(old_bg.rglob("*")):
+            if src.is_file():
+                move(src, DATA_DIR / "bj-yxy" / src.relative_to(old_bg))
+        try:
+            for sub in sorted(
+                (p for p in old_bg.rglob("*") if p.is_dir()),
+                key=lambda p: len(p.parts),
+                reverse=True,
+            ):
+                sub.rmdir()
+            old_bg.rmdir()
+        except OSError:
+            pass
+    for base in dict.fromkeys((DATA_DIR.parent, CODE_ROOT)):
+        move(base / "launcher.json", DATA_DIR / "launcher.json")
 
 
 def _reader(proc):
@@ -46,8 +91,10 @@ def _reader(proc):
 def start_bot():
     log("正在启动 bot.py ...")
     _ready.clear()
+    env = os.environ.copy()
+    env["SITE_DATA_DIR"] = str(DATA_DIR)
     proc = subprocess.Popen(
-        BOT_CMD, cwd=BOT_DIR,
+        BOT_CMD, cwd=BOT_DIR, env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     )
     threading.Thread(target=_reader, args=(proc,), daemon=True).start()
@@ -55,6 +102,7 @@ def start_bot():
 
 
 def main():
+    _migrate_legacy_data()
     log("守护脚本 v2 启动，监控机器人进程")
     consecutive_fails = 0
 

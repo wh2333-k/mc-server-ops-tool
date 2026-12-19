@@ -169,7 +169,7 @@ auth:
 
 ## 数据
 
-所有数据保存在 `bot/data/mc_bot.db`（首次运行自动创建），包含管理员账号、QQ 机器人配置、绑定关系、密码哈希等，不会上传到任何服务器。
+所有用户数据统一保存在项目根 `data/`：`data/mc_bot.db`（首次运行自动创建，含管理员账号、QQ 机器人配置、绑定关系、密码哈希等）、`data/certs/`（HTTPS 证书）、`data/site_defaults.py`、`data/bj-yxy/`（背景图）和 `data/launcher.json`。旧位置（`bot/data/`、`web/certs/`、`web/site_defaults.py`、`web/bj-yxy/`、根目录 `launcher.json`）的数据会在启动时自动迁移过来。数据不会上传到任何服务器。
 
 ## 下载
 
