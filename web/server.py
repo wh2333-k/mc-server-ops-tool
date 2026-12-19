@@ -14,6 +14,7 @@ import base64
 import hashlib
 import hmac
 import importlib.util
+import ipaddress
 import json
 import os
 import queue
@@ -433,6 +434,269 @@ def _login_record_fail(key):
 
 def _login_clear_fail(key):
     _login_failures.pop(key, None)
+
+# ---------- 临时 IP 封禁（暴力破解防护） ----------
+IP_FAIL_MAX = 10
+IP_FAIL_WINDOW = 600
+IP_BAN_BASE_SECONDS = 60
+IP_BAN_MAX_SECONDS = 3600
+IP_BAN_REASON = "暴力破解密码"
+_ip_fail_times = {}
+_ip_bans = {}
+_ip_ban_lock = threading.Lock()
+_ip_ban_reaper_started = False
+
+
+def _is_private_ip(ip: str) -> bool:
+    """内网/回环/链路本地地址豁免封禁；解析失败也按豁免处理。"""
+    text = str(ip or "").strip()
+    if not text:
+        return True
+    try:
+        addr = ipaddress.ip_address(text)
+    except ValueError:
+        return True
+    return bool(
+        addr.is_private or addr.is_loopback or addr.is_link_local
+        or addr.is_reserved or addr.is_unspecified
+    )
+
+
+def _ip_ban_remain(ip: str) -> int:
+    with _ip_ban_lock:
+        rec = _ip_bans.get(ip)
+        if not rec:
+            return 0
+        until = float(rec.get("until", 0))
+        if until <= time.time():
+            _ip_bans.pop(ip, None)
+            return 0
+        return int(until - time.time()) + 1
+
+
+def _ip_clear_failures(ip: str) -> None:
+    with _ip_ban_lock:
+        _ip_fail_times.pop(ip, None)
+
+
+def _rcon_params():
+    """读取 RCON 配置：环境变量 > 数据库 site.rcon_* > bot/plugins/mc_manage.py 常量。"""
+    host = (os.environ.get("RCON_HOST") or "").strip()
+    port_text = (os.environ.get("RCON_PORT") or "").strip()
+    password = os.environ.get("RCON_PASSWORD") or ""
+    try:
+        cfg = get_site_config()
+    except Exception:
+        cfg = {}
+    if not host:
+        host = str(cfg.get("rcon_host") or "").strip()
+    if not port_text:
+        port_text = str(cfg.get("rcon_port") or "").strip()
+    if not password:
+        password = str(cfg.get("rcon_password") or "")
+    if not (host and port_text and password):
+        try:
+            src = (CODE_ROOT / "bot" / "plugins" / "mc_manage.py").read_text(
+                encoding="utf-8", errors="replace"
+            )
+            m = re.search(r'^RCON_HOST\s*=\s*["\']([^"\']*)["\']', src, re.M)
+            if not host and m:
+                host = m.group(1)
+            m = re.search(r'^RCON_PORT\s*=\s*(\d+)', src, re.M)
+            if not port_text and m:
+                port_text = m.group(1)
+            m = re.search(r'^RCON_PASSWORD\s*=\s*["\']([^"\']*)["\']', src, re.M)
+            if not password and m:
+                password = m.group(1)
+        except OSError:
+            pass
+    try:
+        port = int(port_text or 0)
+    except ValueError:
+        port = 0
+    if not host or port <= 0 or not password:
+        return None
+    return host, port, password
+
+
+def _rcon_command(command: str):
+    """通过 RCON 在 Minecraft 服务器执行一条命令，返回 (成功, 输出)。"""
+    params = _rcon_params()
+    if not params:
+        return False, "未配置 RCON"
+    host, port, password = params
+
+    def pack(req_id, ptype, payload):
+        data = payload.encode("utf-8") + b"\x00\x00"
+        return struct.pack("<iii", len(data) + 8, req_id, ptype) + data
+
+    def read_exact(sock, size):
+        buf = b""
+        while len(buf) < size:
+            chunk = sock.recv(size - len(buf))
+            if not chunk:
+                break
+            buf += chunk
+        return buf
+
+    def read_packet(sock):
+        head = read_exact(sock, 4)
+        if len(head) < 4:
+            return None
+        length = struct.unpack("<i", head)[0]
+        if length < 10 or length > 65536:
+            return None
+        data = read_exact(sock, length)
+        if len(data) < 10:
+            return None
+        rid, rtype = struct.unpack("<ii", data[:8])
+        return rid, rtype, data[8:-2].decode("utf-8", "replace")
+
+    try:
+        with socket.create_connection((host, port), timeout=3.0) as sock:
+            sock.settimeout(3.0)
+            sock.sendall(pack(1, 3, password))
+            auth_ok = False
+            for _ in range(4):
+                pkt = read_packet(sock)
+                if not pkt:
+                    break
+                rid, _rtype, _body = pkt
+                if rid == -1:
+                    return False, "RCON 认证失败"
+                if rid == 1:
+                    auth_ok = True
+                    break
+            if not auth_ok:
+                return False, "RCON 认证无响应"
+            sock.sendall(pack(2, 2, command))
+            for _ in range(8):
+                pkt = read_packet(sock)
+                if not pkt:
+                    break
+                rid, rtype, body = pkt
+                if rid == 2 or rtype == 0:
+                    return True, body
+            return False, "RCON 无响应"
+    except OSError as exc:
+        return False, f"RCON 连接失败: {exc}"
+    except Exception as exc:
+        return False, f"RCON 失败: {exc}"
+
+
+def _ban_ip(ip: str) -> None:
+    """对同一 IP 触发封禁：时长 1 分钟起，每次触发翻倍（上限 1 小时）。"""
+    now = time.time()
+    with _ip_ban_lock:
+        _ip_fail_times.pop(ip, None)
+    row = _query_one(BOT_DB, "SELECT strikes FROM ip_bans WHERE ip = ?", (ip,))
+    prev = int(row[0]) if row and row[0] is not None else 0
+    strikes = prev + 1
+    duration = min(IP_BAN_BASE_SECONDS * (2 ** (strikes - 1)), IP_BAN_MAX_SECONDS)
+    until = now + duration
+    ok, reply = _rcon_command(f"ban-ip {ip} {IP_BAN_REASON}")
+    _execute(
+        BOT_DB,
+        "INSERT OR REPLACE INTO ip_bans(ip, strikes, until, mc_banned, created_at) "
+        "VALUES(?, ?, ?, ?, ?)",
+        (ip, strikes, int(until), 1 if ok else 0, int(now)),
+    )
+    with _ip_ban_lock:
+        _ip_bans[ip] = {"until": until, "strikes": strikes}
+    log_admin_audit(
+        "IP 封禁",
+        ip,
+        f"失败 {IP_FAIL_MAX} 次，第 {strikes} 次触发，封禁 {duration} 秒，原因：{IP_BAN_REASON}；"
+        f"MC 服务器封禁：{'成功' if ok else ('失败 - ' + str(reply)[:100])}",
+        actor="系统",
+        ip=ip,
+    )
+    print(
+        f"[guard] IP 已被临时封禁: {ip}（{duration} 秒，第 {strikes} 次，"
+        f"MC封禁={'成功' if ok else '失败'}）",
+        flush=True,
+    )
+
+
+def _record_ip_failure(ip: str) -> None:
+    text = str(ip or "").strip()
+    if not text or _is_private_ip(text):
+        return
+    now = time.time()
+    trigger = False
+    with _ip_ban_lock:
+        times = [t for t in _ip_fail_times.get(text, []) if now - t <= IP_FAIL_WINDOW]
+        times.append(now)
+        _ip_fail_times[text] = times
+        if len(times) >= IP_FAIL_MAX:
+            trigger = True
+    if trigger:
+        try:
+            _ban_ip(text)
+        except Exception as exc:
+            print(f"[guard] 封禁 IP 失败: {text} ({exc})", flush=True)
+
+
+def _reap_expired_ip_bans() -> None:
+    now = time.time()
+    with _ip_ban_lock:
+        for ip in [k for k, v in _ip_bans.items() if float(v.get("until", 0)) <= now]:
+            _ip_bans.pop(ip, None)
+    try:
+        rows = _query_all(
+            BOT_DB,
+            "SELECT ip, mc_banned FROM ip_bans WHERE until > 0 AND until <= ?",
+            (int(now),),
+        )
+    except Exception:
+        rows = []
+    for ip, mc_banned in rows or []:
+        if mc_banned:
+            ok, reply = _rcon_command(f"pardon-ip {ip}")
+            detail = "到期自动解封；MC 服务器解封：" + ("成功" if ok else "失败 - " + str(reply)[:100])
+        else:
+            detail = "到期自动解封（MC 服务器未封禁）"
+        _execute(BOT_DB, "UPDATE ip_bans SET until = 0, mc_banned = 0 WHERE ip = ?", (str(ip),))
+        with _ip_ban_lock:
+            _ip_bans.pop(str(ip), None)
+        log_admin_audit("IP 解封", str(ip), detail, actor="系统", ip=str(ip))
+        print(f"[guard] IP 已解封: {ip}", flush=True)
+
+
+def _ip_ban_reaper_loop() -> None:
+    while True:
+        try:
+            _reap_expired_ip_bans()
+        except Exception as exc:
+            print(f"[guard] IP 解封任务异常: {exc}", flush=True)
+        time.sleep(5)
+
+
+def _load_ip_bans() -> None:
+    rows = _query_all(
+        BOT_DB,
+        "SELECT ip, until, strikes FROM ip_bans WHERE until > ?",
+        (int(time.time()),),
+    )
+    with _ip_ban_lock:
+        _ip_bans.clear()
+        for ip, until, strikes in rows or []:
+            _ip_bans[str(ip)] = {"until": float(until), "strikes": int(strikes)}
+
+
+def _start_ip_ban_worker() -> None:
+    global _ip_ban_reaper_started
+    with _ip_ban_lock:
+        if _ip_ban_reaper_started:
+            return
+        _ip_ban_reaper_started = True
+    _load_ip_bans()
+    try:
+        _reap_expired_ip_bans()
+    except Exception:
+        pass
+    threading.Thread(target=_ip_ban_reaper_loop, daemon=True).start()
+
 
 SAP_API_KEY = os.environ.get("SAP_API_KEY", "")
 API_KEY_OLD_GRACE_SECONDS = 86400
@@ -880,6 +1144,12 @@ def ensure_tables() -> None:
                     "content TEXT NOT NULL, created_at INTEGER NOT NULL, "
                     "sent_at INTEGER, fail_count INTEGER NOT NULL DEFAULT 0)"
                 )
+                con.execute(
+                    "CREATE TABLE IF NOT EXISTS ip_bans ("
+                    "ip TEXT PRIMARY KEY, strikes INTEGER NOT NULL DEFAULT 0, "
+                    "until INTEGER NOT NULL DEFAULT 0, mc_banned INTEGER NOT NULL DEFAULT 0, "
+                    "created_at INTEGER NOT NULL)"
+                )
                 cols = [row[1] for row in con.execute("PRAGMA table_info(bind_codes)")]
                 if "used_at" not in cols:
                     con.execute("ALTER TABLE bind_codes ADD COLUMN used_at INTEGER")
@@ -1037,8 +1307,21 @@ class SiteHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
+    def _ip_ban_response(self):
+        ip = self.client_address[0] if self.client_address else ""
+        remain = _ip_ban_remain(ip)
+        if remain <= 0:
+            return False
+        self.send_json(429, {"success": False, "message": f"操作过于频繁，请 {remain} 秒后再试"})
+        return True
+
+    def _record_ip_fail(self):
+        _record_ip_failure(self.client_address[0] if self.client_address else "")
+
     def do_GET(self):
         parsed = urlparse(self.path)
+        if self._ip_ban_response():
+            return
         if parsed.path.startswith("/bj-yxy/"):
             self.handle_background(parsed.path)
             return
@@ -1146,6 +1429,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlparse(self.path)
+        if self._ip_ban_response():
+            return
         if parsed.path == "/auth/request":
             self.handle_auth_request()
             return
@@ -1329,6 +1614,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
         cred = lookup_credential(username)
         if not cred or not verify_password(password, cred[1]):
             _login_record_fail(lock_key)
+            self._record_ip_fail()
             log_player_login(username, ip, False, "account")
             return self.send_json(401, {"success": False, "message": "账号或密码错误"})
         mc_name = cred[0]
@@ -1520,6 +1806,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return True
         if _old_api_key_valid(provided):
             return True
+        self._record_ip_fail()
         _api_key_fail_count += 1
         if _api_key_fail_count >= API_KEY_MAX_FAILS:
             _api_key_lock_until = float("inf")
@@ -1783,6 +2070,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return self.send_json(429, {"success": False, "message": f"失败次数过多，请 {remain} 秒后再试"})
         if account != stored_account or not verify_password(password, password_hash):
             _login_record_fail(key)
+            self._record_ip_fail()
             log_admin_audit("管理员登录", account, "失败（账号或密码错误）", actor="管理员", ip=self.client_address[0] if self.client_address else "")
             return self.send_json(401, {"success": False, "message": "账号或密码错误"})
         ip = self.client_address[0] if self.client_address else ""
@@ -1793,6 +2081,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 return self.send_json(401, {"success": False, "totp_required": True, "message": "请输入两步验证码"})
             if not verify_totp_code(totp_secret, totp):
                 _login_record_fail(key)
+                self._record_ip_fail()
                 log_admin_audit("管理员登录", account, "失败（两步验证码错误）", actor="管理员", ip=ip)
                 return self.send_json(401, {"success": False, "totp_required": True, "message": "两步验证码错误"})
         _login_clear_fail(key)
@@ -2446,6 +2735,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
             log_player_login(bound, self.client_address[0] if self.client_address else "", True, "game")
             print(f"[auth] 登录成功，已确认令牌 {token[:8]}... 玩家: {bound}", flush=True)
             return self.send_json(200, {"success": True})
+        self._record_ip_fail()
         log_player_login(bound, self.client_address[0] if self.client_address else "", False, "game")
         return self.send_json(401, {"success": False, "message": "账号或密码错误"})
 
@@ -2571,6 +2861,7 @@ def start_https():
 
 def main():
     ensure_tables()
+    _start_ip_ban_worker()
     apply_runtime_config()
     server = ThreadingHTTPServer((HOST, PORT), SiteHandler)
     start_https()
