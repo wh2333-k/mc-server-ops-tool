@@ -1502,6 +1502,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/setting/audit":
             self.handle_setting_audit(parsed.query)
             return
+        if parsed.path == "/api/setting/stats":
+            self.handle_setting_stats(parsed.query)
+            return
         if parsed.path == "/api/setting/logins/stream":
             self.handle_setting_logins_stream(parsed.query)
             return
@@ -1852,6 +1855,96 @@ class SiteHandler(SimpleHTTPRequestHandler):
             for r in rows
         ]
         return self.send_json(200, {"success": True, "items": items})
+
+    def handle_setting_stats(self, query):
+        """配置页数据统计：登录趋势、失败率、活跃玩家等。"""
+        if not self._admin_guard():
+            return
+        params = parse_qs(query)
+        try:
+            days = int((params.get("days") or ["7"])[0])
+        except ValueError:
+            days = 7
+        days = 30 if days >= 30 else 7
+        now = int(time.time())
+        today = time.localtime(now)
+        today_start = int(
+            time.mktime((today.tm_year, today.tm_mon, today.tm_mday, 0, 0, 0, 0, 0, -1))
+        )
+        start = today_start - (days - 1) * 86400
+        day_keys = [
+            time.strftime("%m-%d", time.localtime(start + i * 86400)) for i in range(days)
+        ]
+        daily = {k: {"date": k, "success": 0, "fail": 0} for k in day_keys}
+        total = success = fail = 0
+        sources = {"game": 0, "account": 0}
+        active = set()
+        fail_ips = {}
+        player_hits = {}
+        rows = _query_all(
+            BOT_DB,
+            "SELECT mc_name, ip, result, source, created_at FROM login_logs "
+            "WHERE created_at >= ?",
+            (start,),
+        )
+        for mc_name, ip, result, source, created_at in rows:
+            total += 1
+            if result:
+                success += 1
+                active.add(mc_name)
+                player_hits[mc_name] = player_hits.get(mc_name, 0) + 1
+            else:
+                fail += 1
+                if ip:
+                    fail_ips[ip] = fail_ips.get(ip, 0) + 1
+            if source in sources:
+                sources[source] += 1
+            bucket = daily.get(time.strftime("%m-%d", time.localtime(int(created_at))))
+            if bucket is not None:
+                bucket["success" if result else "fail"] += 1
+        row = _query_one(
+            BOT_DB, "SELECT COUNT(*) FROM binds WHERE created_at >= ?", (start,)
+        )
+        new_binds = int(row[0]) if row else 0
+        row = _query_one(
+            BOT_DB,
+            "SELECT COUNT(*) FROM reset_requests WHERE status = 'pending' AND expires_at > ?",
+            (now,),
+        )
+        pending_resets = int(row[0]) if row else 0
+        row = _query_one(BOT_DB, "SELECT COUNT(*) FROM ip_bans WHERE until > ?", (now,))
+        active_bans = int(row[0]) if row else 0
+        top_ips = [
+            {"ip": ip, "count": count}
+            for ip, count in sorted(fail_ips.items(), key=lambda kv: (-kv[1], kv[0]))[:5]
+        ]
+        top_players = [
+            {"mc_name": name, "count": count}
+            for name, count in sorted(
+                player_hits.items(), key=lambda kv: (-kv[1], kv[0])
+            )[:5]
+        ]
+        return self.send_json(
+            200,
+            {
+                "success": True,
+                "days": days,
+                "summary": {
+                    "total": total,
+                    "success": success,
+                    "fail": fail,
+                    "fail_rate": round(fail / total * 100, 1) if total else 0.0,
+                    "active_players": len(active),
+                    "new_binds": new_binds,
+                    "pending_resets": pending_resets,
+                    "active_bans": active_bans,
+                },
+                "daily": [daily[k] for k in day_keys],
+                "sources": sources,
+                "top_fail_ips": top_ips,
+                "top_players": top_players,
+            },
+        )
 
     def handle_setting_logins_stream(self, query):
         """配置页登录记录 SSE：玩家登录后推送事件，页面收到即刷新列表。"""

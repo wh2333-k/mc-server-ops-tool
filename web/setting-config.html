@@ -37,6 +37,10 @@
           <span class="nav__icon">▤</span><span class="nav__label">登录记录</span>
         </button>
 
+        <button class="tab nav__item" type="button" data-tab="stats">
+          <span class="nav__icon">▥</span><span class="nav__label">数据统计</span>
+        </button>
+
         <button class="tab nav__item" type="button" data-tab="audit">
           <span class="nav__icon">☰</span><span class="nav__label">操作审计</span>
         </button>
@@ -241,6 +245,38 @@
           <div id="loginsList"></div>
           <div class="actions">
             <button class="btn btn--ghost" type="button" id="loginsRefreshBtn">刷新列表</button>
+          </div>
+        </section>
+
+        <!-- 数据统计 -->
+        <section class="tab-panel card" id="tab-stats" hidden>
+          <div class="stats-head">
+            <h2 class="card__title">数据统计</h2>
+            <div class="stats-range">
+              <button class="btn btn--ghost stats-range__btn is-active" type="button" data-days="7">近 7 天</button>
+              <button class="btn btn--ghost stats-range__btn" type="button" data-days="30">近 30 天</button>
+            </div>
+          </div>
+          <div class="fields">
+            <div class="field"><span class="panel__label">状态</span><span class="panel__label" id="statsHint">加载中…</span></div>
+          </div>
+          <div class="stats-grid" id="statsCards"></div>
+
+          <h2 class="card__title card__title--sep">每日登录趋势</h2>
+          <div class="stats-legend">
+            <span class="stats-legend__item stats-legend__item--ok">成功</span>
+            <span class="stats-legend__item stats-legend__item--fail">失败</span>
+          </div>
+          <div class="stats-chart" id="statsChart"></div>
+
+          <h2 class="card__title card__title--sep">失败次数最多的 IP</h2>
+          <div id="statsTopIps"></div>
+
+          <h2 class="card__title card__title--sep">活跃玩家（登录成功次数）</h2>
+          <div id="statsTopPlayers"></div>
+
+          <div class="actions">
+            <button class="btn btn--ghost" type="button" id="statsRefreshBtn">刷新数据</button>
           </div>
         </section>
 

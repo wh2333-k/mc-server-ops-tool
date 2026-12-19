@@ -133,9 +133,17 @@ function applyTheme(hex) {
   const auditList = document.getElementById('auditList');
   const auditHint = document.getElementById('auditHint');
   const auditRefreshBtn = document.getElementById('auditRefreshBtn');
+  const statsHint = document.getElementById('statsHint');
+  const statsCards = document.getElementById('statsCards');
+  const statsChart = document.getElementById('statsChart');
+  const statsTopIps = document.getElementById('statsTopIps');
+  const statsTopPlayers = document.getElementById('statsTopPlayers');
+  const statsRefreshBtn = document.getElementById('statsRefreshBtn');
+  const statsRangeBtns = Array.from(document.querySelectorAll('.stats-range__btn'));
 
   let toastTimer = 0;
   let currentPlugin = null;
+  let statsDays = 7;
 
   function showToast(message, duration = 2400) {
     toast.textContent = message;
@@ -189,7 +197,7 @@ function applyTheme(hex) {
     document.querySelectorAll('.tab-panel').forEach(function (panel) {
       panel.hidden = panel.id !== 'tab-' + name;
     });
-    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批', logins: '登录记录', audit: '操作审计' };
+    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批', logins: '登录记录', stats: '数据统计', audit: '操作审计' };
     if (pageTitle) {
       pageTitle.textContent = titles[name] || '网站设置';
     }
@@ -198,6 +206,9 @@ function applyTheme(hex) {
       openLoginsStream();
     } else {
       closeLoginsStream();
+    }
+    if (name === 'stats') {
+      loadStats();
     }
     if (name === 'audit') {
       loadAuditLogs();
@@ -663,6 +674,101 @@ function applyTheme(hex) {
       sub.textContent = (item.actor || '管理员') + ' · IP ' + (item.ip || '未知') + (item.detail ? ' · ' + item.detail : '');
       row.appendChild(sub);
       auditList.appendChild(row);
+    });
+  }
+
+  async function loadStats() {
+    if (!statsHint || !statsCards || !statsChart) return;
+    statsHint.textContent = '加载中…';
+    const { ok, data } = await api('/api/setting/stats?days=' + statsDays);
+    if (!ok || !data) {
+      statsHint.textContent = '读取失败';
+      return;
+    }
+    const s = data.summary || {};
+    const cards = [
+      { label: '登录总数', value: s.total || 0 },
+      { label: '登录成功', value: s.success || 0 },
+      { label: '登录失败', value: s.fail || 0 },
+      { label: '失败率', value: (s.fail_rate || 0) + '%' },
+      { label: '活跃玩家', value: s.active_players || 0 },
+      { label: '新增绑定', value: s.new_binds || 0 },
+      { label: '待审批找回', value: s.pending_resets || 0 },
+      { label: 'IP 封禁中', value: s.active_bans || 0 },
+    ];
+    statsCards.innerHTML = '';
+    cards.forEach(function (item) {
+      const card = document.createElement('div');
+      card.className = 'stat-card';
+      const v = document.createElement('div');
+      v.className = 'stat-card__value';
+      v.textContent = String(item.value);
+      const l = document.createElement('div');
+      l.className = 'stat-card__label';
+      l.textContent = item.label;
+      card.appendChild(v);
+      card.appendChild(l);
+      statsCards.appendChild(card);
+    });
+    const daily = data.daily || [];
+    statsHint.textContent = '最近 ' + (data.days || statsDays) + ' 天';
+    statsChart.innerHTML = '';
+    let max = 0;
+    daily.forEach(function (d) {
+      max = Math.max(max, d.success || 0, d.fail || 0);
+    });
+    if (daily.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'stats-chart__bars';
+      daily.forEach(function (d, i) {
+        const col = document.createElement('div');
+        col.className = 'stats-bar-col';
+        const bars = document.createElement('div');
+        bars.className = 'stats-bar-pair';
+        function addBar(value, cls, title) {
+          const bar = document.createElement('div');
+          bar.className = 'stats-bar ' + cls;
+          const pct = max > 0 ? Math.round((value / max) * 100) : 0;
+          bar.style.height = Math.max(pct, value > 0 ? 4 : 0) + '%';
+          bar.title = title;
+          bars.appendChild(bar);
+        }
+        addBar(d.success || 0, 'stats-bar--ok', d.date + ' 成功 ' + (d.success || 0) + ' 次');
+        addBar(d.fail || 0, 'stats-bar--fail', d.date + ' 失败 ' + (d.fail || 0) + ' 次');
+        col.appendChild(bars);
+        const label = document.createElement('div');
+        label.className = 'stats-bar-label';
+        label.textContent = (daily.length > 14 && i % 3 !== 0) ? '' : d.date;
+        col.appendChild(label);
+        wrap.appendChild(col);
+      });
+      statsChart.appendChild(wrap);
+    }
+    function renderList(container, items, format) {
+      if (!container) return;
+      container.innerHTML = '';
+      if (!items.length) {
+        const empty = document.createElement('div');
+        empty.className = 'panel__label';
+        empty.textContent = '暂无数据';
+        container.appendChild(empty);
+        return;
+      }
+      items.forEach(function (item) {
+        const row = document.createElement('div');
+        row.className = 'field';
+        const label = document.createElement('span');
+        label.className = 'panel__label';
+        label.textContent = format(item);
+        row.appendChild(label);
+        container.appendChild(row);
+      });
+    }
+    renderList(statsTopIps, data.top_fail_ips || [], function (item) {
+      return item.ip + ' · 失败 ' + item.count + ' 次';
+    });
+    renderList(statsTopPlayers, data.top_players || [], function (item) {
+      return item.mc_name + ' · 成功 ' + item.count + ' 次';
     });
   }
 
@@ -1180,6 +1286,18 @@ function applyTheme(hex) {
   if (auditRefreshBtn) {
     auditRefreshBtn.addEventListener('click', loadAuditLogs);
   }
+  if (statsRefreshBtn) {
+    statsRefreshBtn.addEventListener('click', loadStats);
+  }
+  statsRangeBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      statsDays = parseInt(btn.dataset.days, 10) === 30 ? 30 : 7;
+      statsRangeBtns.forEach(function (b) {
+        b.classList.toggle('is-active', b === btn);
+      });
+      loadStats();
+    });
+  });
   if (auditType) {
     auditType.addEventListener('change', loadAuditLogs);
   }
