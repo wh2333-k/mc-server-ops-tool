@@ -115,6 +115,10 @@ function applyTheme(hex) {
   const reviewLinkInput = document.getElementById('reviewLinkInput');
   const reviewKeyGenBtn = document.getElementById('reviewKeyGenBtn');
   const reviewKeyClearBtn = document.getElementById('reviewKeyClearBtn');
+  const auditType = document.getElementById('auditType');
+  const auditList = document.getElementById('auditList');
+  const auditHint = document.getElementById('auditHint');
+  const auditRefreshBtn = document.getElementById('auditRefreshBtn');
 
   let toastTimer = 0;
   let currentPlugin = null;
@@ -171,7 +175,7 @@ function applyTheme(hex) {
     document.querySelectorAll('.tab-panel').forEach(function (panel) {
       panel.hidden = panel.id !== 'tab-' + name;
     });
-    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批', logins: '登录记录' };
+    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批', logins: '登录记录', audit: '操作审计' };
     if (pageTitle) {
       pageTitle.textContent = titles[name] || '网站设置';
     }
@@ -180,6 +184,9 @@ function applyTheme(hex) {
       openLoginsStream();
     } else {
       closeLoginsStream();
+    }
+    if (name === 'audit') {
+      loadAuditLogs();
     }
     if (name === 'bot') {
       loadAnnounceStatus();
@@ -227,6 +234,47 @@ function applyTheme(hex) {
     'settings.debug': '调试日志开关',
   };
 
+  let lastConfigData = {};
+
+  async function runSetupCheck() {
+    const box = document.getElementById('setupCheckList');
+    if (!box) return;
+    const c = lastConfigData || {};
+    let st = null;
+    try {
+      const r = await api('/api/setting/status');
+      if (r.ok) st = r.data;
+    } catch (e) {}
+    const items = [
+      { ok: !!(st && st.initialized), label: '管理员账号已设置', tab: 'admin', tip: '在「管理员账户」设置账号和密码' },
+      { ok: !!(c['bot_appid'] && c['bot_secret']), label: 'QQ 机器人 AppID / AppSecret 已填写', tab: 'bot', tip: '在「机器人设置」填写开放平台信息' },
+      { ok: !!(c['sap_api_key'] && c['plugin_dir']), label: '插件目录 / API Key 已填写', tab: 'bot', tip: '在「机器人设置」→ Minecraft 插件 填写', optional: true },
+      { ok: !!c['bot_superusers'], label: '机器人管理员 openid 已填写', tab: 'bot', tip: '多个用逗号分隔；留空则首个私聊者成为管理员', optional: true },
+      { ok: !!c['public_url'], label: '网站公网地址已填写', tab: 'basic', tip: '用于生成外部审批链接（没用外部审批可不填）', optional: true },
+      { ok: !!(c['qq_group_id'] || c['qq_group_url']), label: 'QQ 群号 / 加群链接已填写', tab: 'basic', tip: '注册页会显示加群信息', optional: true },
+    ];
+    box.innerHTML = '';
+    items.forEach(function (it) {
+      const row = document.createElement('div');
+      row.className = 'setup-check__row' + (it.ok ? ' is-ok' : (it.optional ? ' is-opt' : ' is-miss'));
+      const mark = document.createElement('span');
+      mark.className = 'setup-check__mark';
+      mark.textContent = it.ok ? '✓' : (it.optional ? '·' : '!');
+      const text = document.createElement('span');
+      text.className = 'setup-check__text';
+      text.textContent = it.label + (it.ok ? '' : '（' + it.tip + '）');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn--ghost';
+      btn.textContent = '前往';
+      btn.addEventListener('click', function () { switchTab(it.tab); });
+      row.appendChild(mark);
+      row.appendChild(text);
+      row.appendChild(btn);
+      box.appendChild(row);
+    });
+  }
+
   function fillConfig(cfg) {
     fields.login_title.value = cfg.login_title || '';
     fields.login_btn.value = cfg.login_btn || '';
@@ -261,6 +309,8 @@ function applyTheme(hex) {
       return;
     }
     fillConfig(data.config);
+    lastConfigData = data.config || {};
+    runSetupCheck();
     let defaultDir = '';
     const def = await api('/api/setting/plugin/default');
     if (def.ok && def.data && def.data.dir) {
@@ -303,6 +353,8 @@ function applyTheme(hex) {
       return;
     }
     fillConfig(data.config);
+    lastConfigData = data.config || {};
+    runSetupCheck();
     showToast('设置已保存');
   }
 
@@ -567,6 +619,38 @@ function applyTheme(hex) {
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
   }
 
+  async function loadAuditLogs() {
+    if (!auditList || !auditHint) return;
+    const type = auditType ? auditType.value : '';
+    const query = type ? ('?type=' + encodeURIComponent(type)) : '';
+    const { ok, data } = await api('/api/setting/audit' + query);
+    if (!ok) {
+      auditHint.textContent = '读取失败';
+      return;
+    }
+    const list = (data && data.items) || [];
+    if (!list.length) {
+      auditHint.textContent = '暂无操作记录';
+      auditList.innerHTML = '';
+      return;
+    }
+    auditHint.textContent = '最近 ' + list.length + ' 条';
+    auditList.innerHTML = '';
+    list.forEach(function (item) {
+      const row = document.createElement('div');
+      row.className = 'field';
+      const label = document.createElement('span');
+      label.className = 'panel__label';
+      label.textContent = formatLoginTime(item.created_at) + ' · ' + item.action + (item.target ? ' · ' + item.target : '');
+      row.appendChild(label);
+      const sub = document.createElement('span');
+      sub.className = 'panel__label';
+      sub.textContent = (item.actor || '管理员') + ' · IP ' + (item.ip || '未知') + (item.detail ? ' · ' + item.detail : '');
+      row.appendChild(sub);
+      auditList.appendChild(row);
+    });
+  }
+
   async function decideReset(id, approve) {
     const { ok, data } = await api('/api/setting/reset-decide', {
       method: 'POST',
@@ -599,6 +683,8 @@ function applyTheme(hex) {
       return;
     }
     fillConfig(data.config);
+    lastConfigData = data.config || {};
+    runSetupCheck();
     showToast('机器人设置已保存（重启机器人后生效）');
   }
 
@@ -615,6 +701,9 @@ function applyTheme(hex) {
     }
     if (data.announce && data.announce.id) {
       parts.push(data.done_id === data.announce.id ? '最近公告已发送' : '最近公告等待发送…');
+    }
+    if (data.announce_error) {
+      parts.push(data.announce_error);
     }
     announceHint.textContent = parts.join('；') || '机器人已就绪，可发送公告';
   }
@@ -944,6 +1033,10 @@ function applyTheme(hex) {
     });
   });
 
+  const setupCheckBtn = document.getElementById('setupCheckBtn');
+  if (setupCheckBtn) {
+    setupCheckBtn.addEventListener('click', runSetupCheck);
+  }
   adminSaveBtn.addEventListener('click', doAdminSave);
   botSaveBtn.addEventListener('click', doBotSave);
   if (announceSendBtn) {
@@ -955,6 +1048,12 @@ function applyTheme(hex) {
   }
   if (loginsRefreshBtn) {
     loginsRefreshBtn.addEventListener('click', loadSettingLogins);
+  }
+  if (auditRefreshBtn) {
+    auditRefreshBtn.addEventListener('click', loadAuditLogs);
+  }
+  if (auditType) {
+    auditType.addEventListener('change', loadAuditLogs);
   }
   if (reviewKeyGenBtn) {
     reviewKeyGenBtn.addEventListener('click', function () { changeReviewKey('generate'); });

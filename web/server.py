@@ -23,6 +23,7 @@ import shutil
 import sqlite3
 import ssl
 import socket
+import struct
 import sys
 import threading
 import time
@@ -269,23 +270,65 @@ def _login_log_broadcast(payload) -> None:
             pass
 
 
+def queue_dm(openid: str, content: str) -> None:
+    """给机器人私信队列写入一条待发送私信（由机器人轮询发送）。"""
+    if not openid or not content:
+        return
+    _execute(
+        BOT_DB,
+        "INSERT INTO dm_queue(openid, content, created_at) VALUES(?, ?, ?)",
+        (str(openid), str(content)[:2000], int(time.time())),
+    )
+
+
+def log_admin_audit(action: str, target: str = "", detail: str = "",
+                    actor: str = "管理员", ip: str = "") -> None:
+    """记录一条管理员操作审计，写库失败不抛异常。"""
+    _execute(
+        BOT_DB,
+        "INSERT INTO admin_audit(actor, action, target, detail, ip, created_at) "
+        "VALUES(?, ?, ?, ?, ?, ?)",
+        (str(actor), str(action), str(target), str(detail)[:500], str(ip or ""), int(time.time())),
+    )
+
+
 def log_player_login(mc_name: str, ip: str, result: bool, source: str) -> None:
     """记录一次玩家登录（source: game=游戏链接确认, account=账号中心）。"""
     now = int(time.time())
+    normalized_ip = str(ip or "")
+    prev_ip = None
+    if result:
+        row = _query_one(
+            BOT_DB,
+            "SELECT ip FROM login_logs WHERE mc_name = ? AND result = 1 "
+            "ORDER BY id DESC LIMIT 1",
+            (str(mc_name),),
+        )
+        prev_ip = row[0] if row else None
     ok = _execute(
         BOT_DB,
         "INSERT INTO login_logs(mc_name, ip, result, source, created_at) "
         "VALUES(?, ?, ?, ?, ?)",
-        (str(mc_name), str(ip or ""), 1 if result else 0, str(source), now),
+        (str(mc_name), normalized_ip, 1 if result else 0, str(source), now),
     )
     if ok:
         _login_log_broadcast({
             "mc_name": str(mc_name),
-            "ip": str(ip or ""),
+            "ip": normalized_ip,
             "result": bool(result),
             "source": str(source),
             "created_at": now,
         })
+        if result and (prev_ip is None or (prev_ip and prev_ip != normalized_ip)):
+            openid = lookup_bind_openid(str(mc_name))
+            if openid:
+                where = f"新 IP（上次 {prev_ip}）" if prev_ip else "首次登录 IP"
+                stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(now))
+                queue_dm(
+                    openid,
+                    f"🔐 登录提醒：账号 {mc_name} 使用{where} {normalized_ip or '未知IP'} "
+                    f"登录（{stamp}）。如不是本人操作，请尽快到账号中心修改密码。",
+                )
 
 
 def lookup_username(token: str):
@@ -740,6 +783,19 @@ def ensure_tables() -> None:
                 con.execute(
                     "CREATE INDEX IF NOT EXISTS idx_login_logs_mc ON login_logs(mc_name)"
                 )
+                con.execute(
+                    "CREATE TABLE IF NOT EXISTS admin_audit ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, "
+                    "action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', "
+                    "detail TEXT NOT NULL DEFAULT '', ip TEXT NOT NULL DEFAULT '', "
+                    "created_at INTEGER NOT NULL)"
+                )
+                con.execute(
+                    "CREATE TABLE IF NOT EXISTS dm_queue ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, openid TEXT NOT NULL, "
+                    "content TEXT NOT NULL, created_at INTEGER NOT NULL, "
+                    "sent_at INTEGER, fail_count INTEGER NOT NULL DEFAULT 0)"
+                )
                 cols = [row[1] for row in con.execute("PRAGMA table_info(bind_codes)")]
                 if "used_at" not in cols:
                     con.execute("ALTER TABLE bind_codes ADD COLUMN used_at INTEGER")
@@ -747,6 +803,145 @@ def ensure_tables() -> None:
             con.close()
     except sqlite3.Error as exc:
         print(f"[db] 建表失败: {exc}", flush=True)
+
+
+def _mc_varint(value):
+    value &= 0xFFFFFFFF
+    out = bytearray()
+    while True:
+        b = value & 0x7F
+        value >>= 7
+        if value:
+            out.append(b | 0x80)
+        else:
+            out.append(b)
+            break
+    return bytes(out)
+
+
+def _mc_varint_from(buf, idx):
+    num = 0
+    for i in range(5):
+        if idx >= len(buf):
+            raise ValueError("VarInt 数据不完整")
+        byte = buf[idx]
+        idx += 1
+        num |= (byte & 0x7F) << (7 * i)
+        if not (byte & 0x80):
+            return num, idx
+    raise ValueError("VarInt 过长")
+
+
+def _mc_read_varint(sock):
+    num = 0
+    for i in range(5):
+        chunk = sock.recv(1)
+        if not chunk:
+            raise ConnectionError("连接已关闭")
+        byte = chunk[0]
+        num |= (byte & 0x7F) << (7 * i)
+        if not (byte & 0x80):
+            return num
+    raise ValueError("VarInt 过长")
+
+
+def _mc_read_exact(sock, n):
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise ConnectionError("连接已关闭")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _mc_text(desc):
+    if isinstance(desc, str):
+        return desc
+    if isinstance(desc, dict):
+        parts = [str(desc.get("text", ""))]
+        parts.extend(_mc_text(x) for x in (desc.get("extra") or []))
+        return "".join(parts)
+    if isinstance(desc, list):
+        return "".join(_mc_text(x) for x in desc)
+    return ""
+
+
+_mc_status_cache = {"at": 0.0, "data": None}
+_mc_status_lock = threading.Lock()
+
+
+def query_mc_status(use_cache=True):
+    """标准库实现的 MC Server List Ping（含 ping 往返延迟）。"""
+    now = time.time()
+    with _mc_status_lock:
+        cached = _mc_status_cache.get("data")
+        if use_cache and cached is not None and now - _mc_status_cache.get("at", 0) < 8:
+            return cached
+
+    config = get_site_config()
+    host = (config.get("mc_addr") or "127.0.0.1").strip() or "127.0.0.1"
+    try:
+        port = int(config.get("mc_port") or 25565)
+    except (TypeError, ValueError):
+        port = 25565
+    result = {
+        "success": False,
+        "address": f"{host}:{port}",
+        "online": 0,
+        "max": 0,
+        "latency_ms": None,
+        "motd": "",
+        "version": "",
+        "message": "",
+    }
+    try:
+        with socket.create_connection((host, port), timeout=3) as sock:
+            sock.settimeout(3)
+            handshake = (
+                _mc_varint(0x00)
+                + _mc_varint(47)
+                + _mc_varint(len(host.encode("utf-8")))
+                + host.encode("utf-8")
+                + struct.pack(">H", port)
+                + _mc_varint(1)
+            )
+            sock.sendall(_mc_varint(len(handshake)) + handshake)
+            sock.sendall(b"\x01\x00")
+            length = _mc_read_varint(sock)
+            payload = _mc_read_exact(sock, length)
+            idx = 0
+            _pid, idx = _mc_varint_from(payload, idx)
+            slen, idx = _mc_varint_from(payload, idx)
+            raw = payload[idx:idx + slen].decode("utf-8", errors="replace")
+            info = json.loads(raw)
+
+            sent = time.time()
+            token = 0x123456789ABCDEF & 0x7FFFFFFFFFFFFFFF
+            ping_packet = _mc_varint(0x01) + struct.pack(">q", token)
+            sock.sendall(_mc_varint(len(ping_packet)) + ping_packet)
+            plen = _mc_read_varint(sock)
+            _mc_read_exact(sock, plen)
+            latency = round((time.time() - sent) * 1000)
+
+            players = info.get("players") or {}
+            version = info.get("version") or {}
+            result.update(
+                {
+                    "success": True,
+                    "online": int(players.get("online") or 0),
+                    "max": int(players.get("max") or 0),
+                    "latency_ms": latency,
+                    "motd": _mc_text(info.get("description")).strip(),
+                    "version": str(version.get("name") or ""),
+                }
+            )
+    except Exception as exc:
+        result["message"] = str(exc) or "无法连接服务器"
+    with _mc_status_lock:
+        _mc_status_cache["at"] = time.time()
+        _mc_status_cache["data"] = result
+    return result
 
 
 class SiteHandler(SimpleHTTPRequestHandler):
@@ -806,6 +1001,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/config":
             self.handle_public_config()
             return
+        if parsed.path == "/api/mc-status":
+            self.send_json(200, query_mc_status())
+            return
         if parsed.path == "/api/backgrounds":
             self.send_json(200, {"success": True, "images": list_backgrounds()})
             return
@@ -823,6 +1021,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/setting/logins":
             self.handle_setting_logins()
+            return
+        if parsed.path == "/api/setting/audit":
+            self.handle_setting_audit(parsed.query)
             return
         if parsed.path == "/api/setting/logins/stream":
             self.handle_setting_logins_stream(parsed.query)
@@ -1100,11 +1301,17 @@ class SiteHandler(SimpleHTTPRequestHandler):
         username = self._account_actor(token)
         if not username:
             return self.send_json(401, {"success": False, "message": "登录已过期，请重新登录"})
-        if not lookup_bind_openid(username):
+        openid = lookup_bind_openid(username)
+        if not openid:
             return self.send_json(400, {"success": False, "message": "当前未绑定 QQ"})
         if not _execute(BOT_DB, "DELETE FROM binds WHERE mc_name = ?", (username,)):
             return self.send_json(500, {"success": False, "message": "解绑失败，请稍后再试"})
         print(f"[account] 解绑 QQ 账号: {username}", flush=True)
+        log_admin_audit(
+            "解绑 QQ 账号", username, "玩家在账号中心自助解绑 QQ",
+            actor="玩家", ip=self.client_address[0] if self.client_address else "",
+        )
+        queue_dm(openid, f"🔓 账号 {username} 已解绑 QQ。如需重新绑定，请在账号中心生成验证码后在 QQ 内重新绑定。")
         return self.send_json(200, {"success": True, "message": "已解绑 QQ"})
 
     def handle_setting_logins(self):
@@ -1126,6 +1333,33 @@ class SiteHandler(SimpleHTTPRequestHandler):
             for r in rows
         ]
         return self.send_json(200, {"success": True, "logins": logins})
+
+    def handle_setting_audit(self, query):
+        if not self._admin_guard():
+            return
+        params = parse_qs(query)
+        kind = (params.get("type") or [""])[0].strip()
+        try:
+            limit = int((params.get("limit") or ["100"])[0])
+        except ValueError:
+            limit = 100
+        limit = max(1, min(limit, 200))
+        sql = "SELECT actor, action, target, detail, ip, created_at FROM admin_audit"
+        args = []
+        if kind:
+            sql += " WHERE action LIKE ?"
+            args.append("%" + kind + "%")
+        sql += " ORDER BY id DESC LIMIT ?"
+        args.append(limit)
+        rows = _query_all(BOT_DB, sql, tuple(args))
+        items = [
+            {
+                "actor": r[0], "action": r[1], "target": r[2], "detail": r[3],
+                "ip": r[4], "created_at": int(r[5]),
+            }
+            for r in rows
+        ]
+        return self.send_json(200, {"success": True, "items": items})
 
     def handle_setting_logins_stream(self, query):
         """配置页登录记录 SSE：玩家登录后推送事件，页面收到即刷新列表。"""
@@ -1336,6 +1570,13 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return self.send_json(500, {"success": False, "message": "密码保存失败，请稍后再试"})
         mark_reset_used(req_id)
         print(f"[重置] 密码已重置 账号: {row['mc_name']}", flush=True)
+        log_admin_audit(
+            "找回密码完成", req_id, f"账号 {row['mc_name']} 已重置密码",
+            actor="玩家", ip=self.client_address[0] if self.client_address else "",
+        )
+        openid = lookup_bind_openid(row["mc_name"])
+        if openid:
+            queue_dm(openid, f"✅ 账号 {row['mc_name']} 的密码已重置。如不是你本人操作，请立即在账号中心修改密码并检查登录记录。")
         return self.send_json(200, {"success": True, "message": "密码已重置，请返回登录页"})
 
     # ===== 配置页接口（仅本地） =====
@@ -1401,6 +1642,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
         _api_key_fail_count = 0
         _api_key_lock_until = 0.0
         print("[site] 已手动解除 API Key 锁定", flush=True)
+        log_admin_audit("解除锁定", "API Key", "手动解除 API Key 失败锁定", ip=self.client_address[0] if self.client_address else "")
         return self.send_json(200, {"success": True})
 
     def handle_setting_init(self):
@@ -1441,8 +1683,10 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return self.send_json(429, {"success": False, "message": f"失败次数过多，请 {remain} 秒后再试"})
         if account != stored_account or not verify_password(password, password_hash):
             _login_record_fail(key)
+            log_admin_audit("管理员登录", account, "失败（账号或密码错误）", actor="管理员", ip=self.client_address[0] if self.client_address else "")
             return self.send_json(401, {"success": False, "message": "账号或密码错误"})
         _login_clear_fail(key)
+        log_admin_audit("管理员登录", account, "成功", actor="管理员", ip=self.client_address[0] if self.client_address else "")
         return self.send_json(200, {"success": True, "token": create_admin_session()})
 
 
@@ -1495,6 +1739,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
         action = str(body.get("action") or "").strip()
         if action == "clear":
             _execute(BOT_DB, "DELETE FROM config WHERE key='site.review_key'")
+            log_admin_audit("审批口令", "外部审批口令", "清除", ip=self.client_address[0] if self.client_address else "")
             return self.send_json(200, {"success": True, "key": ""})
         if action == "generate":
             key = secrets.token_urlsafe(9)
@@ -1504,6 +1749,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 (key,),
             )
             print("[审批] 已生成外部审批口令", flush=True)
+            log_admin_audit("审批口令", "外部审批口令", "生成/重置", ip=self.client_address[0] if self.client_address else "")
             return self.send_json(200, {"success": True, "key": key})
         return self.send_json(400, {"success": False, "message": "未知操作"})
 
@@ -1514,6 +1760,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
         pending = _query_one(BOT_DB, "SELECT value FROM config WHERE key='announce_pending'")
         done = _query_one(BOT_DB, "SELECT value FROM config WHERE key='announce_done'")
         group = _query_one(BOT_DB, "SELECT value FROM config WHERE key='notify_group_openid'")
+        error = _query_one(BOT_DB, "SELECT value FROM config WHERE key='announce_error'")
         job = None
         if pending and pending[0]:
             try:
@@ -1524,6 +1771,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
             "success": True,
             "announce": job,
             "done_id": done[0] if done else "",
+            "announce_error": error[0] if error and error[0] else "",
             "group_ready": bool(group and group[0]),
             "bot_enabled": BOT_ENABLED,
         })
@@ -1549,6 +1797,14 @@ class SiteHandler(SimpleHTTPRequestHandler):
             BOT_DB,
             "INSERT OR REPLACE INTO config(key, value) VALUES('announce_pending', ?)",
             (json.dumps(job, ensure_ascii=False),),
+        )
+        _execute(
+            BOT_DB,
+            "INSERT OR REPLACE INTO config(key, value) VALUES('announce_error', '')",
+        )
+        log_admin_audit(
+            "发送群消息公告", job["id"], f"长度 {len(content)} 字，目标群 {str(group[0])[:12]}…",
+            ip=self.client_address[0] if self.client_address else "",
         )
         return self.send_json(200, {
             "success": True,
@@ -1596,6 +1852,14 @@ class SiteHandler(SimpleHTTPRequestHandler):
         status = "approved" if approve else "denied"
         _execute(BOT_DB, "UPDATE reset_requests SET status=? WHERE id=?", (status, req_id))
         print(f"[重置] {'外部审批'} {'通过' if approve else '拒绝'}申请 {req_id} 账号: {row['mc_name']}", flush=True)
+        openid = lookup_bind_openid(row["mc_name"])
+        if openid:
+            queue_dm(openid, f"🔑 找回密码申请 {req_id}（账号 {row['mc_name']}）审批结果：{'通过' if approve else '拒绝'}。")
+        log_admin_audit(
+            "找回密码审批", req_id,
+            f"账号 {row['mc_name']}：{'通过' if approve else '拒绝'}（外部审批）",
+            actor="外部审批人", ip=self.client_address[0] if self.client_address else "",
+        )
         return 200, {"success": True, "status": status}
 
     def handle_review_decide(self):
@@ -1653,6 +1917,14 @@ class SiteHandler(SimpleHTTPRequestHandler):
         status = "approved" if approve else "denied"
         _execute(BOT_DB, "UPDATE reset_requests SET status=? WHERE id=?", (status, req_id))
         print(f"[重置] 管理员{'通过' if approve else '拒绝'}申请 {req_id} 账号: {row['mc_name']}", flush=True)
+        openid = lookup_bind_openid(row["mc_name"])
+        if openid:
+            queue_dm(openid, f"🔑 找回密码申请 {req_id}（账号 {row['mc_name']}）审批结果：{'通过' if approve else '拒绝'}。")
+        log_admin_audit(
+            "找回密码审批", req_id,
+            f"账号 {row['mc_name']}：{'通过' if approve else '拒绝'}（管理员）",
+            ip=self.client_address[0] if self.client_address else "",
+        )
         return self.send_json(200, {"success": True, "status": status})
 
     def handle_setting_config_get(self):
@@ -1686,8 +1958,16 @@ class SiteHandler(SimpleHTTPRequestHandler):
             if key == "reset_enabled":
                 value = "1" if value in ("1", "true", "on", "yes") else "0"
             cleaned[key] = value
+        old = get_site_config()
         save_site_config(cleaned)
         apply_runtime_config()
+        changed = [k for k in cleaned if str(old.get(k, "")) != str(cleaned[k])]
+        if changed:
+            log_admin_audit(
+                "修改配置", "",
+                "修改项：" + "、".join(changed),
+                ip=self.client_address[0] if self.client_address else "",
+            )
         return self.send_json(200, {"success": True, "config": get_site_config()})
 
     def handle_upload_background(self):
@@ -1756,6 +2036,11 @@ class SiteHandler(SimpleHTTPRequestHandler):
             _execute(BOT_DB, "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)", ("site.admin_account", new_account))
         _admin_sessions.clear()
         token = create_admin_session()
+        log_admin_audit(
+            "修改管理员", new_account,
+            "更新账号和密码" if new_password else "更新账号",
+            ip=self.client_address[0] if self.client_address else "",
+        )
         return self.send_json(200, {"success": True, "token": token, "account": new_account})
 
     def handle_plugin_default(self):
@@ -1804,6 +2089,11 @@ class SiteHandler(SimpleHTTPRequestHandler):
         backup, error = write_plugin_file(file_path, content)
         if error:
             return self.send_json(400, {"success": False, "message": error})
+        log_admin_audit(
+            "保存插件配置", file_path,
+            f"新建备份 {Path(backup).name}" if backup else "",
+            ip=self.client_address[0] if self.client_address else "",
+        )
         return self.send_json(200, {"success": True, "backup": backup})
 
     def handle_public_config(self):

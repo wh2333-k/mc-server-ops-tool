@@ -271,7 +271,35 @@ function applyTheme(hex) {
     }
   }
 
+  async function loadMcStatus() {
+    const box = document.getElementById('mcStatus');
+    const text = document.getElementById('mcStatusText');
+    if (!box || !text) return;
+    try {
+      const resp = await fetch('/api/mc-status', { cache: 'no-store' });
+      const data = await resp.json();
+      if (data && data.success) {
+        box.dataset.state = 'online';
+        let line = '在线 ' + data.online + '/' + data.max;
+        if (data.latency_ms !== null && data.latency_ms !== undefined) {
+          line += ' · 延迟 ' + data.latency_ms + ' ms';
+        }
+        const motd = String(data.motd || '').replace(/\s+/g, ' ').trim();
+        if (motd) line += ' · ' + motd.slice(0, 40);
+        text.textContent = line;
+      } else {
+        box.dataset.state = 'offline';
+        text.textContent = '服务器未运行 / 无法连接';
+      }
+    } catch (error) {
+      box.dataset.state = 'offline';
+      text.textContent = '服务器状态获取失败';
+    }
+  }
+
   loadRandomBackground();
   applyConfig();
   loadPlayerId();
+  loadMcStatus();
+  setInterval(loadMcStatus, 30000);
 })();

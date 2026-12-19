@@ -37,6 +37,10 @@
           <span class="nav__icon">▤</span><span class="nav__label">登录记录</span>
         </button>
 
+        <button class="tab nav__item" type="button" data-tab="audit">
+          <span class="nav__icon">☰</span><span class="nav__label">操作审计</span>
+        </button>
+
         <button class="tab nav__item" type="button" data-tab="plugin">
           <span class="nav__icon">⚙</span><span class="nav__label">插件设置</span>
         </button>
@@ -62,7 +66,14 @@
       <div class="content">
         <!-- 基础设置 -->
         <section class="tab-panel card" id="tab-basic">
-          <h2 class="card__title">登录页</h2>
+          <div class="setup-check" id="setupCheck">
+            <div class="setup-check__head">
+              <span class="card__title">配置检查</span>
+              <button class="btn btn--ghost" type="button" id="setupCheckBtn">重新检查</button>
+            </div>
+            <div class="setup-check__list" id="setupCheckList"></div>
+          </div>
+          <h2 class="card__title card__title--sep">登录页</h2>
           <div class="fields">
             <div class="field"><label class="panel__label" for="loginTitle">标题文字</label><input class="panel__field" type="text" id="loginTitle"></div>
             <div class="field"><label class="panel__label" for="loginBtnText">登录按钮文字</label><input class="panel__field" type="text" id="loginBtnText"></div>
@@ -149,11 +160,11 @@
             <div class="field"><label class="panel__label" for="pluginDirCfg">插件目录</label><input class="panel__field" type="text" id="pluginDirCfg" placeholder="...\plugins\ServerAuthPlatform"></div>
           </div>
 
-          <h2 class="card__title card__title--sep">群公告</h2>
+          <h2 class="card__title card__title--sep">群消息公告</h2>
           <div class="fields">
             <div class="field">
-              <label class="panel__label" for="announceContent">公告内容（发送到机器人所在的 QQ 群）</label>
-              <textarea class="panel__field announce-editor" id="announceContent" rows="8" maxlength="1000" placeholder="输入要发送的群公告内容"></textarea>
+              <label class="panel__label" for="announceContent">公告内容（以普通群消息发送到机器人所在的 QQ 群）</label>
+              <textarea class="panel__field announce-editor" id="announceContent" rows="8" maxlength="1000" placeholder="输入要发送的群消息公告内容"></textarea>
             </div>
           </div>
           <div class="actions actions--left">
@@ -204,6 +215,33 @@
           <div id="loginsList"></div>
           <div class="actions">
             <button class="btn btn--ghost" type="button" id="loginsRefreshBtn">刷新列表</button>
+          </div>
+        </section>
+
+        <!-- 操作审计 -->
+        <section class="tab-panel card" id="tab-audit" hidden>
+          <h2 class="card__title">管理员操作审计</h2>
+          <div class="fields">
+            <div class="field">
+              <label class="panel__label" for="auditType">操作类型</label>
+              <select class="panel__field" id="auditType">
+                <option value="">全部</option>
+                <option value="修改配置">修改配置</option>
+                <option value="管理员登录">管理员登录</option>
+                <option value="修改管理员">修改管理员</option>
+                <option value="找回密码">找回密码</option>
+                <option value="解绑">解绑 QQ</option>
+                <option value="公告">发送公告</option>
+                <option value="审批口令">审批口令</option>
+                <option value="解除锁定">解除锁定</option>
+                <option value="插件">保存插件配置</option>
+              </select>
+            </div>
+            <div class="field"><span class="panel__label">状态</span><span class="panel__label" id="auditHint">加载中…</span></div>
+          </div>
+          <div id="auditList"></div>
+          <div class="actions">
+            <button class="btn btn--ghost" type="button" id="auditRefreshBtn">刷新列表</button>
           </div>
         </section>
 

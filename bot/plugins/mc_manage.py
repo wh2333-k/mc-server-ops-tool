@@ -5,6 +5,7 @@ import uuid
 import re
 import asyncio
 import sys
+import sqlite3
 import httpx
 from mcrcon import MCRcon
 
@@ -777,6 +778,50 @@ async def handle_reset_no(bot: Bot, event: C2CMessageCreateEvent):
     await _decide_reset(bot, event, arg.split()[0] if arg else "", False)
 
 
+# ========== 用户中心入口 ==========
+usercenter_cmd = on_command("用户中心", priority=3, block=True)
+
+
+@usercenter_cmd.handle()
+async def handle_usercenter(bot: Bot, event: C2CMessageCreateEvent):
+    base = (db.config_get("site.public_url", "") or "").strip().rstrip("/")
+    if not base:
+        await reply(bot, event, "❌ 管理员还未配置公网地址，请稍后再试")
+        return
+    link = base + "/account"
+    await reply(
+        bot,
+        event,
+        "👤 用户中心\n"
+        f"{link}\n"
+        "用游戏ID + 密码登录后可：\n"
+        "• 查看 QQ 绑定状态与最近登录记录\n"
+        "• 修改密码（需走找回密码审批）\n"
+        "• 解绑 / 重新绑定 QQ（凭验证码重绑）",
+    )
+
+
+# ========== 帮助 ==========
+help_cmd = on_command("帮助", priority=3, block=True)
+
+
+@help_cmd.handle()
+async def handle_help(bot: Bot, event: C2CMessageCreateEvent):
+    await reply(
+        bot,
+        event,
+        "📖 可用命令（均走私聊）\n"
+        "/状态 —— 查询服务器状态\n"
+        "/用户中心 —— 获取账号中心链接\n"
+        "/查询 —— 查看我的绑定/待确认申请\n"
+        "/绑定 <6位验证码> —— 提交绑定\n"
+        "/解绑 <游戏ID> —— 解绑（管理员）\n"
+        "/绑定列表 —— 查看绑定列表（管理员）\n"
+        "/确认 /拒绝 —— 处理绑定申请（管理员）\n"
+        "/重置通过 /重置拒绝 <审批码> —— 审批找回密码（绑定成员/管理员）",
+    )
+
+
 # ========== Minecraft 客户端快捷下载 ==========
 mc_download_cmd = on_command("MC快捷下载", priority=3, block=True)
 
@@ -888,8 +933,13 @@ async def _startup_announce_notify():
                     break
                 if sent:
                     db.config_set("announce_done", jid)
+                    db.config_set("announce_error", "")
                     print(f"[公告] 已发送公告 {jid[:8]} 到群 {group[:8]}")
                 else:
+                    db.config_set(
+                        "announce_error",
+                        f"最近一次发送失败（{time.strftime('%Y-%m-%d %H:%M:%S')}），将自动重试",
+                    )
                     await asyncio.sleep(18)
             except asyncio.CancelledError:
                 raise
@@ -897,3 +947,84 @@ async def _startup_announce_notify():
                 print(f"[公告] 轮询异常: {exc}")
 
     _announce_task = asyncio.create_task(_loop())
+
+
+# ========== 私信通知队列：轮询发送（网页写入 dm_queue） ==========
+_dm_task = None
+
+
+def _dm_db_path():
+    path = getattr(db, "DB_PATH", "") if db else ""
+    if path:
+        return path
+    base = os.environ.get("SITE_DATA_DIR") or os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data"
+    )
+    return os.path.join(base, "mc_bot.db")
+
+
+def _dm_rows():
+    try:
+        con = sqlite3.connect(_dm_db_path(), timeout=5)
+        con.row_factory = sqlite3.Row
+        try:
+            rows = con.execute(
+                "SELECT id, openid, content FROM dm_queue "
+                "WHERE sent_at IS NULL AND fail_count < 5 ORDER BY id LIMIT 10"
+            ).fetchall()
+        finally:
+            con.close()
+        return rows
+    except Exception as exc:
+        print(f"[私信] 读取通知队列失败: {exc}")
+        return []
+
+
+def _dm_mark(dm_id, ok=True):
+    try:
+        con = sqlite3.connect(_dm_db_path(), timeout=5)
+        try:
+            if ok:
+                con.execute("UPDATE dm_queue SET sent_at = ? WHERE id = ?", (int(time.time()), dm_id))
+            else:
+                con.execute("UPDATE dm_queue SET fail_count = fail_count + 1 WHERE id = ?", (dm_id,))
+            con.commit()
+        finally:
+            con.close()
+    except Exception as exc:
+        print(f"[私信] 写入通知状态失败: {exc}")
+
+
+@driver.on_startup
+async def _startup_dm_notify():
+    global _dm_task
+    print("[私信] 通知队列轮询任务已挂起")
+
+    async def _loop():
+        while True:
+            try:
+                await asyncio.sleep(2)
+                if not driver.bots:
+                    continue
+                for row in _dm_rows():
+                    dm_id = int(row["id"])
+                    openid = str(row["openid"] or "").strip()
+                    content = str(row["content"] or "").strip()
+                    if not openid or not content:
+                        _dm_mark(dm_id, ok=True)
+                        continue
+                    sent = False
+                    for bot in driver.bots.values():
+                        try:
+                            await bot.post_c2c_messages(openid=openid, msg_type=0, content=content)
+                            sent = True
+                        except Exception as exc:
+                            print(f"[私信] 通知发送失败: {exc}")
+                        break
+                    _dm_mark(dm_id, ok=bool(sent))
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                print(f"[私信] 通知循环异常: {exc}")
+
+    _dm_task = asyncio.create_task(_loop())

@@ -629,3 +629,64 @@ body {
   --theme-border: #c4ede1;
   --theme-border-soft: #e3f6f0;
 }
+
+/* 配置检查 */
+.setup-check {
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--theme-border);
+  border-radius: 12px;
+  background: var(--theme-softer);
+}
+.setup-check__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.setup-check__head .btn {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.setup-check__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.setup-check__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #4b5563;
+  line-height: 1.6;
+}
+.setup-check__mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  flex: none;
+  background: #eef2f5;
+  color: #6b7280;
+}
+.setup-check__row.is-ok .setup-check__mark {
+  background: var(--theme-soft);
+  color: var(--theme-dark);
+}
+.setup-check__row.is-miss .setup-check__mark {
+  background: #fde8e8;
+  color: #c81e1e;
+}
+.setup-check__row.is-miss .setup-check__text {
+  color: #c81e1e;
+}
+.setup-check__text { flex: 1; }
+.setup-check__row .btn {
+  padding: 4px 10px;
+  font-size: 12px;
+}

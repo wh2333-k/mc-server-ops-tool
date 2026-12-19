@@ -279,3 +279,39 @@ body {
   --theme-border: #c4ede1;
   --theme-border-soft: #e3f6f0;
 }
+
+/* 注册向导步骤条 */
+.steps {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 10px;
+  flex-wrap: wrap;
+}
+.steps__item {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: var(--theme-softer);
+  border: 1px solid var(--theme-border-soft);
+  color: #6b7280;
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+.steps__item.is-active {
+  background: var(--theme-soft);
+  border-color: var(--theme-border);
+  color: var(--theme-dark);
+  font-weight: 700;
+}
+.steps__item.is-done {
+  color: var(--theme-dark);
+}
+.bind-hint {
+  margin: 0 0 14px;
+  font-size: 12px;
+  color: #6b7280;
+  text-align: center;
+  line-height: 1.6;
+}
