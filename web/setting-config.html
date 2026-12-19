@@ -142,6 +142,28 @@
           <div class="actions">
             <button class="btn btn--primary" type="button" id="adminSaveBtn">保存管理员账号</button>
           </div>
+
+          <h2 class="card__title card__title--sep">两步验证</h2>
+          <p class="panel__label" id="totpStatus">加载中…</p>
+          <div id="totpSetup" hidden>
+            <p class="panel__label">在手机验证器（Authenticator）里手动输入下面的密钥：</p>
+            <div class="totp-secret" id="totpSecret"></div>
+            <p class="panel__label totp-uri" id="totpUri"></p>
+            <div class="field"><label class="panel__label" for="totpEnableCode">输入验证器当前的 6 位验证码以启用</label><input class="panel__field" type="text" id="totpEnableCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位验证码"></div>
+            <div class="actions actions--left">
+              <button class="btn btn--primary" type="button" id="totpEnableBtn">确认启用</button>
+              <button class="btn btn--ghost" type="button" id="totpCancelBtn">取消</button>
+            </div>
+          </div>
+          <div id="totpDisableBox" hidden>
+            <div class="field"><label class="panel__label" for="totpDisableCode">输入验证器当前的 6 位验证码以关闭</label><input class="panel__field" type="text" id="totpDisableCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位验证码"></div>
+            <div class="actions actions--left">
+              <button class="btn btn--ghost" type="button" id="totpDisableBtn">关闭两步验证</button>
+            </div>
+          </div>
+          <div class="actions actions--left" id="totpStartBox">
+            <button class="btn btn--primary" type="button" id="totpStartBtn">开启两步验证</button>
+          </div>
         </section>
 
         <!-- 机器人设置 -->

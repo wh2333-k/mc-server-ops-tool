@@ -30,7 +30,7 @@ import time
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent
 CODE_ROOT = ROOT.parent
@@ -599,6 +599,57 @@ def set_admin_config(account: str, password_hash: str):
     _execute(BOT_DB, "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)", ("site.admin_password_hash", password_hash))
 
 
+# ---------- 管理员两步验证（TOTP，兼容 Google/Microsoft Authenticator） ----------
+TOTP_PERIOD = 30
+TOTP_DIGITS = 6
+
+
+def _totp_code(secret: str, step: int) -> str:
+    key = base64.b32decode(secret.upper() + "=" * ((8 - len(secret) % 8) % 8))
+    digest = hmac.new(key, struct.pack(">Q", step), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    value = struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF
+    return str(value % (10 ** TOTP_DIGITS)).zfill(TOTP_DIGITS)
+
+
+def get_totp_config():
+    rows = _query_all(
+        BOT_DB,
+        "SELECT key, value FROM config WHERE key IN "
+        "('site.admin_totp_enabled', 'site.admin_totp_secret', 'site.admin_totp_pending')",
+    )
+    data = dict(rows or [])
+    enabled = data.get("site.admin_totp_enabled") == "1"
+    secret = data.get("site.admin_totp_secret") or ""
+    pending = data.get("site.admin_totp_pending") or ""
+    return enabled and bool(secret), secret, pending
+
+
+def verify_totp_code(secret: str, code: str) -> bool:
+    code = str(code or "").strip().replace(" ", "")
+    if not secret or not re.fullmatch(r"\d{6}", code):
+        return False
+    now_step = int(time.time() // TOTP_PERIOD)
+    row = _query_one(BOT_DB, "SELECT value FROM config WHERE key = 'site.admin_totp_last_step'")
+    last_step = int(row[0]) if row and str(row[0]).lstrip("-").isdigit() else -1
+    for offset in (-1, 0, 1):
+        step = now_step + offset
+        if step <= last_step:
+            continue
+        try:
+            expected = _totp_code(secret, step)
+        except Exception:
+            return False
+        if hmac.compare_digest(expected, code):
+            _execute(
+                BOT_DB,
+                "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)",
+                ("site.admin_totp_last_step", str(step)),
+            )
+            return True
+    return False
+
+
 def save_site_config(config: dict):
     for key, value in config.items():
         if key in SITE_CONFIG_DEFAULTS:
@@ -1097,6 +1148,15 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/setting/admin":
             self.handle_setting_admin_update()
+            return
+        if parsed.path == "/api/setting/totp/begin":
+            self.handle_setting_totp_begin()
+            return
+        if parsed.path == "/api/setting/totp/enable":
+            self.handle_setting_totp_enable()
+            return
+        if parsed.path == "/api/setting/totp/disable":
+            self.handle_setting_totp_disable()
             return
         if parsed.path == "/api/setting/plugin/file":
             self.handle_plugin_file_save()
@@ -1613,12 +1673,14 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if not self._setting_guard():
             return
         account, password_hash = get_admin_config()
+        totp_enabled, _, _ = get_totp_config()
         return self.send_json(200, {
             "success": True,
             "initialized": bool(password_hash),
             "account": account or DEFAULT_ADMIN_ACCOUNT,
             "bot_enabled": BOT_ENABLED,
             "theme_color": get_site_config().get("theme_color", "#12b886"),
+            "totp_enabled": totp_enabled,
             "api_key_locked": _api_key_lock_until > time.time(),
             "login_locked": any(
                 _login_lock_remain(k) > 0
@@ -1685,8 +1747,18 @@ class SiteHandler(SimpleHTTPRequestHandler):
             _login_record_fail(key)
             log_admin_audit("管理员登录", account, "失败（账号或密码错误）", actor="管理员", ip=self.client_address[0] if self.client_address else "")
             return self.send_json(401, {"success": False, "message": "账号或密码错误"})
+        ip = self.client_address[0] if self.client_address else ""
+        totp_enabled, totp_secret, _ = get_totp_config()
+        if totp_enabled:
+            totp = str(body.get("totp") or body.get("totp_code") or "").strip()
+            if not totp:
+                return self.send_json(401, {"success": False, "totp_required": True, "message": "请输入两步验证码"})
+            if not verify_totp_code(totp_secret, totp):
+                _login_record_fail(key)
+                log_admin_audit("管理员登录", account, "失败（两步验证码错误）", actor="管理员", ip=ip)
+                return self.send_json(401, {"success": False, "totp_required": True, "message": "两步验证码错误"})
         _login_clear_fail(key)
-        log_admin_audit("管理员登录", account, "成功", actor="管理员", ip=self.client_address[0] if self.client_address else "")
+        log_admin_audit("管理员登录", account, "成功", actor="管理员", ip=ip)
         return self.send_json(200, {"success": True, "token": create_admin_session()})
 
 
@@ -2042,6 +2114,80 @@ class SiteHandler(SimpleHTTPRequestHandler):
             ip=self.client_address[0] if self.client_address else "",
         )
         return self.send_json(200, {"success": True, "token": token, "account": new_account})
+
+    # ---------- 两步验证（TOTP，默认关闭） ----------
+    def handle_setting_totp_begin(self):
+        if not self._admin_guard():
+            return
+        enabled, _, _ = get_totp_config()
+        if enabled:
+            return self.send_json(400, {"success": False, "message": "两步验证已开启"})
+        secret = base64.b32encode(os.urandom(20)).decode("ascii").rstrip("=")
+        _execute(
+            BOT_DB,
+            "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)",
+            ("site.admin_totp_pending", secret),
+        )
+        account, _ = get_admin_config()
+        account = account or DEFAULT_ADMIN_ACCOUNT
+        label = f"服务器小运营:{account}"
+        uri = (
+            "otpauth://totp/" + quote(label)
+            + "?secret=" + secret
+            + "&issuer=" + quote("服务器小运营")
+            + "&period=" + str(TOTP_PERIOD)
+            + "&digits=" + str(TOTP_DIGITS)
+        )
+        return self.send_json(200, {"success": True, "secret": secret, "uri": uri, "label": label})
+
+    def handle_setting_totp_enable(self):
+        if not self._admin_guard():
+            return
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        enabled, _, pending = get_totp_config()
+        if enabled:
+            return self.send_json(400, {"success": False, "message": "两步验证已开启"})
+        code = str(body.get("code") or "").strip()
+        if not pending:
+            return self.send_json(400, {"success": False, "message": "请先点击「开启两步验证」生成密钥"})
+        if not verify_totp_code(pending, code):
+            return self.send_json(400, {"success": False, "message": "验证码错误，请检查手机验证器时间与密钥"})
+        _execute(BOT_DB, "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)", ("site.admin_totp_secret", pending))
+        _execute(BOT_DB, "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)", ("site.admin_totp_enabled", "1"))
+        _execute(BOT_DB, "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)", ("site.admin_totp_pending", ""))
+        _execute(BOT_DB, "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)", ("site.admin_totp_last_step", ""))
+        log_admin_audit(
+            "启用两步验证", "管理员", "开启管理员登录 TOTP 两步验证",
+            ip=self.client_address[0] if self.client_address else "",
+        )
+        return self.send_json(200, {"success": True, "message": "两步验证已开启"})
+
+    def handle_setting_totp_disable(self):
+        if not self._admin_guard():
+            return
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        enabled, secret, _ = get_totp_config()
+        if not enabled:
+            return self.send_json(400, {"success": False, "message": "两步验证未开启"})
+        code = str(body.get("code") or "").strip()
+        if not verify_totp_code(secret, code):
+            return self.send_json(400, {"success": False, "message": "验证码错误，无法关闭"})
+        for key, value in (
+            ("site.admin_totp_enabled", "0"),
+            ("site.admin_totp_secret", ""),
+            ("site.admin_totp_pending", ""),
+            ("site.admin_totp_last_step", ""),
+        ):
+            _execute(BOT_DB, "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)", (key, value))
+        log_admin_audit(
+            "关闭两步验证", "管理员", "关闭管理员登录 TOTP 两步验证",
+            ip=self.client_address[0] if self.client_address else "",
+        )
+        return self.send_json(200, {"success": True, "message": "两步验证已关闭"})
 
     def handle_plugin_default(self):
         if not self._setting_guard():

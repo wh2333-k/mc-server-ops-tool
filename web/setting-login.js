@@ -51,6 +51,8 @@ function applyTheme(hex) {
   const initBtn = document.getElementById('initBtn');
   const loginAccount = document.getElementById('loginAccount');
   const loginPassword = document.getElementById('loginPassword');
+  const loginTotp = document.getElementById('loginTotp');
+  const totpRow = document.getElementById('totpRow');
   const loginBtn = document.getElementById('loginBtn');
 
   let toastTimer = 0;
@@ -121,6 +123,9 @@ function applyTheme(hex) {
     const account = (data && data.account) || 'admin';
     initAccount.value = account;
     loginAccount.value = account;
+    if (totpRow) {
+      totpRow.hidden = !(data && data.totp_enabled);
+    }
 
     // 已登录：直接进配置页
     if (adminToken) {
@@ -183,13 +188,23 @@ function applyTheme(hex) {
       showToast('请输入管理密码');
       return;
     }
+    const totp = loginTotp && totpRow && !totpRow.hidden ? loginTotp.value.trim() : '';
+    if (loginTotp && totpRow && !totpRow.hidden && !/^\d{6}$/.test(totp)) {
+      loginTotp.focus();
+      showToast('请输入 6 位两步验证码');
+      return;
+    }
     loginBtn.disabled = true;
     const { ok, data } = await api('/api/setting/login', {
       method: 'POST',
-      body: JSON.stringify({ account: loginAccount.value.trim(), password: loginPassword.value }),
+      body: JSON.stringify({ account: loginAccount.value.trim(), password: loginPassword.value, totp: totp }),
     });
     loginBtn.disabled = false;
     if (!ok) {
+      if (data && data.totp_required && totpRow) {
+        totpRow.hidden = false;
+        if (loginTotp && !loginTotp.value) loginTotp.focus();
+      }
       showToast((data && data.message) || '账号或密码错误');
       return;
     }
@@ -210,6 +225,13 @@ function applyTheme(hex) {
       doLogin();
     }
   });
+  if (loginTotp) {
+    loginTotp.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        doLogin();
+      }
+    });
+  }
 
   checkStatus();
 })();

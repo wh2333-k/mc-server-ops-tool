@@ -690,3 +690,25 @@ body {
   padding: 4px 10px;
   font-size: 12px;
 }
+
+/* 两步验证（TOTP） */
+.totp-secret {
+  display: inline-block;
+  margin: 6px 0 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--theme-border, #d7e8e3);
+  border-radius: 10px;
+  background: var(--theme-softer, #f7fbfa);
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 16px;
+  letter-spacing: 2px;
+  word-break: break-all;
+  user-select: all;
+  color: var(--text, #1f2d2a);
+}
+.totp-uri {
+  word-break: break-all;
+  opacity: .75;
+  font-size: 12px;
+}
+#totpStartBox { margin-top: 8px; }

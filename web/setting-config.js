@@ -82,6 +82,18 @@ function applyTheme(hex) {
   const newPassword = document.getElementById('newPassword');
   const newConfirm = document.getElementById('newConfirm');
   const adminSaveBtn = document.getElementById('adminSaveBtn');
+  const totpStatus = document.getElementById('totpStatus');
+  const totpSetup = document.getElementById('totpSetup');
+  const totpSecret = document.getElementById('totpSecret');
+  const totpUri = document.getElementById('totpUri');
+  const totpEnableCode = document.getElementById('totpEnableCode');
+  const totpEnableBtn = document.getElementById('totpEnableBtn');
+  const totpCancelBtn = document.getElementById('totpCancelBtn');
+  const totpDisableBox = document.getElementById('totpDisableBox');
+  const totpDisableCode = document.getElementById('totpDisableCode');
+  const totpDisableBtn = document.getElementById('totpDisableBtn');
+  const totpStartBox = document.getElementById('totpStartBox');
+  const totpStartBtn = document.getElementById('totpStartBtn');
   const pluginDir = document.getElementById('pluginDir');
   const pluginLoadBtn = document.getElementById('pluginLoadBtn');
   const pluginFile = document.getElementById('pluginFile');
@@ -322,6 +334,7 @@ function applyTheme(hex) {
     loadPluginDir(defaultDir, true);
     setupResetReview();
     loadAnnounceStatus();
+    loadTotpStatus();
     checkLockStatus();
     bindUpdateCheck();
     if (!window.__lockPoll) { window.__lockPoll = setInterval(checkLockStatus, 3000); }
@@ -774,6 +787,86 @@ function applyTheme(hex) {
     showToast('管理员账号已更新');
   }
 
+  async function loadTotpStatus() {
+    if (!totpStatus) return;
+    const { ok, data } = await api('/api/setting/status');
+    if (!ok) {
+      totpStatus.textContent = '无法读取两步验证状态';
+      return;
+    }
+    if (data.totp_enabled) {
+      totpStatus.textContent = '已开启：登录时除了密码，还需要输入手机验证器的 6 位验证码。';
+      totpStartBox.hidden = true;
+      totpSetup.hidden = true;
+      totpDisableBox.hidden = false;
+    } else {
+      totpStatus.textContent = '未开启（默认关闭）。开启后登录需要手机验证器动态码。';
+      totpStartBox.hidden = false;
+      totpSetup.hidden = true;
+      totpDisableBox.hidden = true;
+    }
+  }
+
+  async function startTotp() {
+    const { ok, data } = await api('/api/setting/totp/begin', { method: 'POST' });
+    if (!ok) {
+      showToast((data && data.message) || '生成密钥失败');
+      return;
+    }
+    totpSecret.textContent = data.secret || '';
+    totpUri.textContent = data.uri || '';
+    totpEnableCode.value = '';
+    totpSetup.hidden = false;
+    totpStartBox.hidden = true;
+    totpDisableBox.hidden = true;
+    totpEnableCode.focus();
+  }
+
+  async function enableTotp() {
+    const code = (totpEnableCode.value || '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      totpEnableCode.focus();
+      showToast('请输入 6 位验证码');
+      return;
+    }
+    totpEnableBtn.disabled = true;
+    const { ok, data } = await api('/api/setting/totp/enable', {
+      method: 'POST',
+      body: JSON.stringify({ code: code }),
+    });
+    totpEnableBtn.disabled = false;
+    if (!ok) {
+      showToast((data && data.message) || '验证码错误');
+      return;
+    }
+    showToast('两步验证已开启');
+    totpSetup.hidden = true;
+    totpEnableCode.value = '';
+    loadTotpStatus();
+  }
+
+  async function disableTotp() {
+    const code = (totpDisableCode.value || '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      totpDisableCode.focus();
+      showToast('请输入 6 位验证码');
+      return;
+    }
+    totpDisableBtn.disabled = true;
+    const { ok, data } = await api('/api/setting/totp/disable', {
+      method: 'POST',
+      body: JSON.stringify({ code: code }),
+    });
+    totpDisableBtn.disabled = false;
+    if (!ok) {
+      showToast((data && data.message) || '关闭失败');
+      return;
+    }
+    showToast('两步验证已关闭');
+    totpDisableCode.value = '';
+    loadTotpStatus();
+  }
+
   async function enterTestMode() {
     const { ok, data } = await api('/api/setting/test-mode', { method: 'POST' });
     if (!ok) {
@@ -1038,6 +1131,21 @@ function applyTheme(hex) {
     setupCheckBtn.addEventListener('click', runSetupCheck);
   }
   adminSaveBtn.addEventListener('click', doAdminSave);
+  if (totpStartBtn) {
+    totpStartBtn.addEventListener('click', startTotp);
+  }
+  if (totpCancelBtn) {
+    totpCancelBtn.addEventListener('click', function () {
+      totpSetup.hidden = true;
+      totpStartBox.hidden = false;
+    });
+  }
+  if (totpEnableBtn) {
+    totpEnableBtn.addEventListener('click', enableTotp);
+  }
+  if (totpDisableBtn) {
+    totpDisableBtn.addEventListener('click', disableTotp);
+  }
   botSaveBtn.addEventListener('click', doBotSave);
   if (announceSendBtn) {
     announceSendBtn.addEventListener('click', doAnnounceSend);
