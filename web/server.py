@@ -16,6 +16,7 @@ import hmac
 import importlib.util
 import json
 import os
+import queue
 import re
 import secrets
 import shutil
@@ -239,14 +240,52 @@ def lookup_credential(username: str):
     return (row[0], row[1]) if row else None
 
 
+_login_log_subscribers = []  # SSE 订阅队列（配置页登录记录实时刷新）
+_login_log_lock = threading.Lock()
+
+
+def _login_log_subscribe():
+    q = queue.Queue()
+    with _login_log_lock:
+        _login_log_subscribers.append(q)
+    return q
+
+
+def _login_log_unsubscribe(q):
+    with _login_log_lock:
+        try:
+            _login_log_subscribers.remove(q)
+        except ValueError:
+            pass
+
+
+def _login_log_broadcast(payload) -> None:
+    with _login_log_lock:
+        subs = list(_login_log_subscribers)
+    for q in subs:
+        try:
+            q.put_nowait(payload)
+        except Exception:
+            pass
+
+
 def log_player_login(mc_name: str, ip: str, result: bool, source: str) -> None:
     """记录一次玩家登录（source: game=游戏链接确认, account=账号中心）。"""
-    _execute(
+    now = int(time.time())
+    ok = _execute(
         BOT_DB,
         "INSERT INTO login_logs(mc_name, ip, result, source, created_at) "
         "VALUES(?, ?, ?, ?, ?)",
-        (str(mc_name), str(ip or ""), 1 if result else 0, str(source), int(time.time())),
+        (str(mc_name), str(ip or ""), 1 if result else 0, str(source), now),
     )
+    if ok:
+        _login_log_broadcast({
+            "mc_name": str(mc_name),
+            "ip": str(ip or ""),
+            "result": bool(result),
+            "source": str(source),
+            "created_at": now,
+        })
 
 
 def lookup_username(token: str):
@@ -785,6 +824,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/setting/logins":
             self.handle_setting_logins()
             return
+        if parsed.path == "/api/setting/logins/stream":
+            self.handle_setting_logins_stream(parsed.query)
+            return
         if parsed.path == "/api/reset/status":
             self.handle_reset_status(parsed.query)
             return
@@ -1078,6 +1120,40 @@ class SiteHandler(SimpleHTTPRequestHandler):
             for r in rows
         ]
         return self.send_json(200, {"success": True, "logins": logins})
+
+    def handle_setting_logins_stream(self, query):
+        """配置页登录记录 SSE：玩家登录后推送事件，页面收到即刷新列表。"""
+        if not self._setting_guard():
+            return
+        params = parse_qs(query)
+        token = (params.get("token") or [""])[0]
+        if not check_admin_session(token):
+            return self.send_json(401, {"success": False, "message": "未登录或会话已过期"})
+        sub = _login_log_subscribe()
+        try:
+            self.protocol_version = "HTTP/1.1"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "keep-alive")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            self.wfile.write(b"retry: 3000\n\n")
+            self.wfile.flush()
+            while True:
+                try:
+                    item = sub.get(timeout=15)
+                except queue.Empty:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                    continue
+                data = json.dumps(item, ensure_ascii=False)
+                self.wfile.write(("data: " + data + "\n\n").encode("utf-8"))
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError, ValueError):
+            pass
+        finally:
+            _login_log_unsubscribe(sub)
 
     def is_local_request(self):
         """仅本地访问（Host 为 127.* 或 localhost）允许测试模式/配置页。

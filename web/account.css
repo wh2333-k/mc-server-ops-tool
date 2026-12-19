@@ -9,7 +9,7 @@
   margin: 4px 0 14px;
   font-size: 14px;
   line-height: 1.6;
-  color: #4c5358;
+  color: #555555;
 }
 
 .account-row {
@@ -18,7 +18,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 0;
-  border-bottom: 1px dashed rgba(130, 170, 160, 0.35);
+  border-bottom: 1px dashed rgba(var(--theme-rgb), 0.35);
   font-size: 14px;
 }
 
@@ -27,12 +27,12 @@
 }
 
 .account-label {
-  color: #4c5358;
+  color: #555555;
   flex: none;
 }
 
 .account-value {
-  color: #2f3a45;
+  color: #3a3a3a;
   font-weight: 500;
   text-align: right;
   word-break: break-all;
@@ -54,10 +54,10 @@
   min-width: 96px;
   height: 36px;
   padding: 0 12px;
-  border: 1px solid rgba(130, 170, 160, 0.45);
+  border: 1px solid rgba(var(--theme-rgb), 0.4);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.9);
-  color: #2f3a45;
+  color: #3a3a3a;
   font-family: inherit;
   font-size: 13px;
   cursor: pointer;
@@ -73,11 +73,11 @@
   margin: 18px 0 8px;
   font-size: 15px;
   font-weight: 500;
-  color: #2f3a45;
+  color: #3a3a3a;
 }
 
 .account-logs {
-  border: 1px solid rgba(130, 170, 160, 0.3);
+  border: 1px solid rgba(var(--theme-rgb), 0.3);
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.75);
   padding: 4px 12px;
@@ -94,7 +94,7 @@
 
 .log-item {
   padding: 9px 0;
-  border-bottom: 1px solid rgba(130, 170, 160, 0.2);
+  border-bottom: 1px solid rgba(var(--theme-rgb), 0.2);
 }
 
 .log-item:last-child {
@@ -107,7 +107,7 @@
   justify-content: space-between;
   gap: 8px;
   font-size: 13px;
-  color: #2f3a45;
+  color: #3a3a3a;
 }
 
 .log-time {
@@ -123,8 +123,8 @@
 }
 
 .log-result.is-ok {
-  background: rgba(18, 184, 134, 0.14);
-  color: #0f7a5c;
+  background: rgba(var(--theme-rgb), 0.14);
+  color: var(--theme-dark);
 }
 
 .log-result.is-fail {

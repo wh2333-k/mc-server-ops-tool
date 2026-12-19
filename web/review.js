@@ -7,10 +7,19 @@ function applyTheme(hex) {
   function h2(v) { return v.toString(16).padStart(2, '0'); }
   var dark = '#' + h2(mix(r, 0, 0.18)) + h2(mix(g, 0, 0.18)) + h2(mix(b, 0, 0.18));
   var light = '#' + h2(mix(r, 255, 0.18)) + h2(mix(g, 255, 0.18)) + h2(mix(b, 255, 0.18));
+  var soft = '#' + h2(mix(r, 255, 0.90)) + h2(mix(g, 255, 0.90)) + h2(mix(b, 255, 0.90));
+  var softer = '#' + h2(mix(r, 255, 0.97)) + h2(mix(g, 255, 0.97)) + h2(mix(b, 255, 0.97));
+  var border = '#' + h2(mix(r, 255, 0.75)) + h2(mix(g, 255, 0.75)) + h2(mix(b, 255, 0.75));
+  var borderSoft = '#' + h2(mix(r, 255, 0.88)) + h2(mix(g, 255, 0.88)) + h2(mix(b, 255, 0.88));
   var st = document.documentElement.style;
   st.setProperty('--theme', hex);
   st.setProperty('--theme-dark', dark);
   st.setProperty('--theme-light', light);
+  st.setProperty('--theme-rgb', r + ', ' + g + ', ' + b);
+  st.setProperty('--theme-soft', soft);
+  st.setProperty('--theme-softer', softer);
+  st.setProperty('--theme-border', border);
+  st.setProperty('--theme-border-soft', borderSoft);
 }
 (function () {
   try {
