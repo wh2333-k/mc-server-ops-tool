@@ -33,6 +33,10 @@
           <span class="nav__icon">✎</span><span class="nav__label">找回密码审批</span>
         </button>
 
+        <button class="tab nav__item" type="button" data-tab="logins">
+          <span class="nav__icon">▤</span><span class="nav__label">登录记录</span>
+        </button>
+
         <button class="tab nav__item" type="button" data-tab="plugin">
           <span class="nav__icon">⚙</span><span class="nav__label">插件设置</span>
         </button>
@@ -176,6 +180,18 @@
               <span class="panel__label">审批链接（把 127.0.0.2 换成你的公网地址）</span>
               <input class="panel__field" id="reviewLinkInput" type="text" readonly placeholder="生成口令后显示">
             </div>
+          </div>
+        </section>
+
+        <!-- 登录记录 -->
+        <section class="tab-panel card" id="tab-logins" hidden>
+          <h2 class="card__title">玩家登录记录</h2>
+          <div class="fields">
+            <div class="field"><span class="panel__label">状态</span><span class="panel__label" id="loginsHint">加载中…</span></div>
+          </div>
+          <div id="loginsList"></div>
+          <div class="actions">
+            <button class="btn btn--ghost" type="button" id="loginsRefreshBtn">刷新列表</button>
           </div>
         </section>
 

@@ -1,0 +1,140 @@
+@import url("reset.css");
+
+/* 我的账号 */
+.account-step[hidden] {
+  display: none;
+}
+
+.account-hint {
+  margin: 4px 0 14px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #4c5358;
+}
+
+.account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px dashed rgba(130, 170, 160, 0.35);
+  font-size: 14px;
+}
+
+.account-row:last-of-type {
+  border-bottom: 0;
+}
+
+.account-label {
+  color: #4c5358;
+  flex: none;
+}
+
+.account-value {
+  color: #2f3a45;
+  font-weight: 500;
+  text-align: right;
+  word-break: break-all;
+}
+
+.account-value.is-unbound {
+  color: #b45309;
+}
+
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 4px;
+}
+
+.btn-secondary {
+  flex: 1 1 auto;
+  min-width: 96px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgba(130, 170, 160, 0.45);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.9);
+  color: #2f3a45;
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+}
+
+.btn-secondary:hover {
+  border-color: var(--theme);
+  color: var(--theme-dark);
+}
+
+.account-subtitle {
+  margin: 18px 0 8px;
+  font-size: 15px;
+  font-weight: 500;
+  color: #2f3a45;
+}
+
+.account-logs {
+  border: 1px solid rgba(130, 170, 160, 0.3);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.75);
+  padding: 4px 12px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.account-empty {
+  margin: 12px 0;
+  text-align: center;
+  font-size: 13px;
+  color: #8a96a0;
+}
+
+.log-item {
+  padding: 9px 0;
+  border-bottom: 1px solid rgba(130, 170, 160, 0.2);
+}
+
+.log-item:last-child {
+  border-bottom: 0;
+}
+
+.log-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: #2f3a45;
+}
+
+.log-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.log-result {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.log-result.is-ok {
+  background: rgba(18, 184, 134, 0.14);
+  color: #0f7a5c;
+}
+
+.log-result.is-fail {
+  background: rgba(239, 68, 68, 0.12);
+  color: #b91c1c;
+}
+
+.log-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: #7b8792;
+  word-break: break-all;
+}

@@ -96,6 +96,9 @@ function applyTheme(hex) {
   const resetList = document.getElementById('resetList');
   const resetHint = document.getElementById('resetHint');
   const resetRefreshBtn = document.getElementById('resetRefreshBtn');
+  const loginsList = document.getElementById('loginsList');
+  const loginsHint = document.getElementById('loginsHint');
+  const loginsRefreshBtn = document.getElementById('loginsRefreshBtn');
   const reviewKeyInput = document.getElementById('reviewKeyInput');
   const reviewLinkInput = document.getElementById('reviewLinkInput');
   const reviewKeyGenBtn = document.getElementById('reviewKeyGenBtn');
@@ -136,9 +139,12 @@ function applyTheme(hex) {
     document.querySelectorAll('.tab-panel').forEach(function (panel) {
       panel.hidden = panel.id !== 'tab-' + name;
     });
-    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批' };
+    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批', logins: '登录记录' };
     if (pageTitle) {
       pageTitle.textContent = titles[name] || '网站设置';
+    }
+    if (name === 'logins') {
+      loadSettingLogins();
     }
   }
 
@@ -485,6 +491,43 @@ function applyTheme(hex) {
     });
   }
 
+  async function loadSettingLogins() {
+    if (!loginsList || !loginsHint) return;
+    const { ok, data } = await api('/api/setting/logins');
+    if (!ok) {
+      loginsHint.textContent = '读取失败';
+      return;
+    }
+    const list = (data && data.logins) || [];
+    if (!list.length) {
+      loginsHint.textContent = '暂无登录记录';
+      loginsList.innerHTML = '';
+      return;
+    }
+    loginsHint.textContent = '最近 ' + list.length + ' 条';
+    loginsList.innerHTML = '';
+    list.forEach(function (item) {
+      const row = document.createElement('div');
+      row.className = 'field';
+      const label = document.createElement('span');
+      label.className = 'panel__label';
+      label.textContent = formatLoginTime(item.created_at) + ' · ' + item.mc_name + ' · ' + (item.result ? '成功' : '失败');
+      row.appendChild(label);
+      const sub = document.createElement('span');
+      sub.className = 'panel__label';
+      sub.textContent = (item.source === 'game' ? '游戏登录' : '账号页登录') + ' · IP ' + (item.ip || '未知');
+      row.appendChild(sub);
+      loginsList.appendChild(row);
+    });
+  }
+
+  function formatLoginTime(ts) {
+    const d = new Date(ts * 1000);
+    if (isNaN(d.getTime())) return String(ts);
+    function pad(n) { return String(n).padStart(2, '0'); }
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+
   async function decideReset(id, approve) {
     const { ok, data } = await api('/api/setting/reset-decide', {
       method: 'POST',
@@ -828,6 +871,9 @@ function applyTheme(hex) {
   bgUploadBtn.addEventListener('click', doUploadBackground);
   if (resetRefreshBtn) {
     resetRefreshBtn.addEventListener('click', loadResetRequests);
+  }
+  if (loginsRefreshBtn) {
+    loginsRefreshBtn.addEventListener('click', loadSettingLogins);
   }
   if (reviewKeyGenBtn) {
     reviewKeyGenBtn.addEventListener('click', function () { changeReviewKey('generate'); });

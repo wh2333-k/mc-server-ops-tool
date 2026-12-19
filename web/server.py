@@ -210,14 +210,56 @@ def _execute(db_path, sql, args) -> bool:
         return False
 
 
-def lookup_username(token: str):
-    """按 token 查 ServerAuthPlatform 的 auth_remote_tokens.username。"""
-    if not token or len(token) > 64:
+ACCOUNT_SESSION_TTL = 86400
+_account_sessions = {}  # 账号中心会话：token -> {"username": str, "expires": float}
+
+
+def lookup_account_session(token: str):
+    """校验账号中心会话令牌，返回 mc_name 或 None。"""
+    if not token or len(token) > 128:
+        return None
+    rec = _account_sessions.get(token)
+    if not rec:
+        return None
+    if float(rec.get("expires", 0)) < time.time():
+        _account_sessions.pop(token, None)
+        return None
+    return rec.get("username")
+
+
+def lookup_credential(username: str):
+    """按用户名（忽略大小写）查 credentials，返回 (mc_name, password_hash)。"""
+    if not username:
         return None
     row = _query_one(
-        SAP_DB, "SELECT username FROM auth_remote_tokens WHERE token = ?", (token,)
+        BOT_DB,
+        "SELECT mc_name, password_hash FROM credentials WHERE mc_name = ? COLLATE NOCASE",
+        (username,),
     )
-    return row[0] if row else None
+    return (row[0], row[1]) if row else None
+
+
+def log_player_login(mc_name: str, ip: str, result: bool, source: str) -> None:
+    """记录一次玩家登录（source: game=游戏链接确认, account=账号中心）。"""
+    _execute(
+        BOT_DB,
+        "INSERT INTO login_logs(mc_name, ip, result, source, created_at) "
+        "VALUES(?, ?, ?, ?, ?)",
+        (str(mc_name), str(ip or ""), 1 if result else 0, str(source), int(time.time())),
+    )
+
+
+def lookup_username(token: str):
+    """按 token 查用户名：支持 ServerAuthPlatform 令牌与账号中心会话令牌。"""
+    if not token or len(token) > 128:
+        return None
+    if len(token) <= 64:
+        row = _query_one(
+            SAP_DB, "SELECT username FROM auth_remote_tokens WHERE token = ?", (token,)
+        )
+        if row:
+            return row[0]
+    return lookup_account_session(token)
 
 
 def lookup_password_hash(mc_name: str):
@@ -650,6 +692,15 @@ def ensure_tables() -> None:
                     "notified INTEGER NOT NULL DEFAULT 0, "
                     "decided_at INTEGER, used_at INTEGER)"
                 )
+                con.execute(
+                    "CREATE TABLE IF NOT EXISTS login_logs ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, mc_name TEXT NOT NULL, "
+                    "ip TEXT NOT NULL DEFAULT '', result INTEGER NOT NULL, "
+                    "source TEXT NOT NULL, created_at INTEGER NOT NULL)"
+                )
+                con.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_login_logs_mc ON login_logs(mc_name)"
+                )
                 cols = [row[1] for row in con.execute("PRAGMA table_info(bind_codes)")]
                 if "used_at" not in cols:
                     con.execute("ALTER TABLE bind_codes ADD COLUMN used_at INTEGER")
@@ -725,6 +776,15 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/bind-status":
             self.handle_bind_status(parsed.query)
             return
+        if parsed.path == "/api/account/info":
+            self.handle_account_info(parsed.query)
+            return
+        if parsed.path == "/api/account/logins":
+            self.handle_account_logins(parsed.query)
+            return
+        if parsed.path == "/api/setting/logins":
+            self.handle_setting_logins()
+            return
         if parsed.path == "/api/reset/status":
             self.handle_reset_status(parsed.query)
             return
@@ -742,6 +802,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path in ("/", "/login"):
             self.path = "/index.html"
+            parsed = urlparse(self.path)
+        if parsed.path == "/account":
+            self.path = "/account.html"
             parsed = urlparse(self.path)
         if parsed.path == "/review":
             self.path = "/review.html"
@@ -794,6 +857,15 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/reset/confirm":
             self.handle_reset_confirm()
+            return
+        if parsed.path == "/api/account/login":
+            self.handle_account_login()
+            return
+        if parsed.path == "/api/account/unbind":
+            self.handle_account_unbind()
+            return
+        if parsed.path == "/api/account/logout":
+            self.handle_account_logout()
             return
         if parsed.path in ("/api/login", "/api/bind", "/api/bind-code"):
             self.handle_auth(parsed.path)
@@ -888,6 +960,124 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if expires_at < int(time.time()):
             return self.send_json(200, {"success": True, "bound": False, "expired": True})
         return self.send_json(200, {"success": True, "bound": False, "expired": False})
+
+    # ===== 玩家账号中心 =====
+    def _account_actor(self, token):
+        return lookup_account_session(token)
+
+    def handle_account_login(self):
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        username = str(body.get("username") or "").strip()
+        password = str(body.get("password") or "")
+        if not username or not password:
+            return self.send_json(400, {"success": False, "message": "请输入账号和密码"})
+        ip = self.client_address[0] if self.client_address else ""
+        lock_key = "account:" + username.lower() + "|" + ip
+        remain = _login_lock_remain(lock_key)
+        if remain > 0:
+            return self.send_json(
+                429,
+                {"success": False, "message": f"尝试过于频繁，请 {remain} 秒后再试"},
+            )
+        cred = lookup_credential(username)
+        if not cred or not verify_password(password, cred[1]):
+            _login_record_fail(lock_key)
+            log_player_login(username, ip, False, "account")
+            return self.send_json(401, {"success": False, "message": "账号或密码错误"})
+        mc_name = cred[0]
+        _login_clear_fail(lock_key)
+        token = secrets.token_urlsafe(32)
+        _account_sessions[token] = {
+            "username": mc_name,
+            "expires": time.time() + ACCOUNT_SESSION_TTL,
+        }
+        log_player_login(mc_name, ip, True, "account")
+        return self.send_json(200, {
+            "success": True,
+            "token": token,
+            "username": mc_name,
+            "expires_in": ACCOUNT_SESSION_TTL,
+        })
+
+    def handle_account_logout(self):
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        token = str(body.get("token") or "").strip()
+        _account_sessions.pop(token, None)
+        return self.send_json(200, {"success": True})
+
+    def handle_account_info(self, query):
+        token = (parse_qs(query).get("token") or [""])[0].strip()
+        username = self._account_actor(token)
+        if not username:
+            return self.send_json(401, {"success": False, "message": "登录已过期，请重新登录"})
+        row = lookup_bind_openid(username)
+        bound = bool(row and row[0])
+        masked = ""
+        if bound:
+            openid = str(row[0])
+            masked = (openid[:4] + "****" + openid[-4:]) if len(openid) > 8 else "****"
+        return self.send_json(200, {
+            "success": True,
+            "username": username,
+            "qq_bound": bound,
+            "qq_openid_masked": masked,
+        })
+
+    def handle_account_logins(self, query):
+        token = (parse_qs(query).get("token") or [""])[0].strip()
+        username = self._account_actor(token)
+        if not username:
+            return self.send_json(401, {"success": False, "message": "登录已过期，请重新登录"})
+        rows = _query_all(
+            BOT_DB,
+            "SELECT ip, result, source, created_at FROM login_logs "
+            "WHERE mc_name = ? COLLATE NOCASE ORDER BY id DESC LIMIT 20",
+            (username,),
+        )
+        logins = [
+            {"ip": r[0], "result": bool(r[1]), "source": r[2], "created_at": int(r[3])}
+            for r in rows
+        ]
+        return self.send_json(200, {"success": True, "logins": logins})
+
+    def handle_account_unbind(self):
+        body = self.read_json()
+        if not isinstance(body, dict):
+            return self.send_json(400, {"success": False, "message": "请求格式错误"})
+        token = str(body.get("token") or "").strip()
+        username = self._account_actor(token)
+        if not username:
+            return self.send_json(401, {"success": False, "message": "登录已过期，请重新登录"})
+        if not lookup_bind_openid(username):
+            return self.send_json(400, {"success": False, "message": "当前未绑定 QQ"})
+        if not _execute(BOT_DB, "DELETE FROM binds WHERE mc_name = ?", (username,)):
+            return self.send_json(500, {"success": False, "message": "解绑失败，请稍后再试"})
+        print(f"[account] 解绑 QQ 账号: {username}", flush=True)
+        return self.send_json(200, {"success": True, "message": "已解绑 QQ"})
+
+    def handle_setting_logins(self):
+        if not self._admin_guard():
+            return
+        rows = _query_all(
+            BOT_DB,
+            "SELECT mc_name, ip, result, source, created_at FROM login_logs "
+            "ORDER BY id DESC LIMIT 100",
+        )
+        logins = [
+            {
+                "mc_name": r[0],
+                "ip": r[1],
+                "result": bool(r[2]),
+                "source": r[3],
+                "created_at": int(r[4]),
+            }
+            for r in rows
+        ]
+        return self.send_json(200, {"success": True, "logins": logins})
 
     def is_local_request(self):
         """仅本地访问（Host 为 127.* 或 localhost）允许测试模式/配置页。
@@ -1107,8 +1297,19 @@ class SiteHandler(SimpleHTTPRequestHandler):
             "bot_enabled": BOT_ENABLED,
             "theme_color": get_site_config().get("theme_color", "#12b886"),
             "api_key_locked": _api_key_lock_until > time.time(),
-            "login_locked": any(_login_lock_remain(k) > 0 for k in list(_login_failures)),
-            "login_lock_remain": max((_login_lock_remain(k) for k in list(_login_failures)), default=0),
+            "login_locked": any(
+                _login_lock_remain(k) > 0
+                for k in list(_login_failures)
+                if not k.startswith("account:")
+            ),
+            "login_lock_remain": max(
+                (
+                    _login_lock_remain(k)
+                    for k in list(_login_failures)
+                    if not k.startswith("account:")
+                ),
+                default=0,
+            ),
         })
 
     def handle_setting_unlock(self):
@@ -1558,11 +1759,14 @@ class SiteHandler(SimpleHTTPRequestHandler):
 
         stored = lookup_password_hash(bound)
         if not stored:
+            log_player_login(bound, self.client_address[0] if self.client_address else "", False, "game")
             return self.send_json(404, {"success": False, "message": "该账号还没设置密码，请先点「绑定」设置"})
         if verify_password(password, stored):
             confirm_auth_token(token, bound)
+            log_player_login(bound, self.client_address[0] if self.client_address else "", True, "game")
             print(f"[auth] 登录成功，已确认令牌 {token[:8]}... 玩家: {bound}", flush=True)
             return self.send_json(200, {"success": True})
+        log_player_login(bound, self.client_address[0] if self.client_address else "", False, "game")
         return self.send_json(401, {"success": False, "message": "账号或密码错误"})
 
     def send_json(self, status, payload):
