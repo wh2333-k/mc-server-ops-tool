@@ -594,26 +594,27 @@ def _ban_ip(ip: str) -> None:
     strikes = prev + 1
     duration = min(IP_BAN_BASE_SECONDS * (2 ** (strikes - 1)), IP_BAN_MAX_SECONDS)
     until = now + duration
-    ok, reply = _rcon_command(f"ban-ip {ip} {IP_BAN_REASON}")
+    ok_ban, reply = _rcon_command(f"ban-ip {ip} {IP_BAN_REASON}")
     _execute(
         BOT_DB,
         "INSERT OR REPLACE INTO ip_bans(ip, strikes, until, mc_banned, created_at) "
         "VALUES(?, ?, ?, ?, ?)",
-        (ip, strikes, int(until), 1 if ok else 0, int(now)),
+        (ip, strikes, int(until), 1 if ok_ban else 0, int(now)),
     )
     with _ip_ban_lock:
         _ip_bans[ip] = {"until": until, "strikes": strikes}
-    log_admin_audit(
-        "IP 封禁",
-        ip,
-        f"失败 {IP_FAIL_MAX} 次，第 {strikes} 次触发，封禁 {duration} 秒，原因：{IP_BAN_REASON}；"
-        f"MC 服务器封禁：{'成功' if ok else ('失败 - ' + str(reply)[:100])}",
-        actor="系统",
-        ip=ip,
+    detail = (
+        f"失败 {IP_FAIL_MAX} 次，第 {strikes} 次触发，封禁 {duration} 秒，"
+        f"原因：{IP_BAN_REASON}"
     )
+    if ok_ban:
+        detail += "；MC 服务器已执行 ban-ip"
+    else:
+        detail += f"；MC 服务器未执行（{str(reply)[:100]}）"
+    log_admin_audit("IP 封禁", ip, detail, actor="系统", ip=ip)
     print(
         f"[guard] IP 已被临时封禁: {ip}（{duration} 秒，第 {strikes} 次，"
-        f"MC封禁={'成功' if ok else '失败'}）",
+        f"MC={'成功' if ok_ban else '未执行'}）",
         flush=True,
     )
 
@@ -645,22 +646,24 @@ def _reap_expired_ip_bans() -> None:
     try:
         rows = _query_all(
             BOT_DB,
-            "SELECT ip, mc_banned FROM ip_bans WHERE until > 0 AND until <= ?",
+            "SELECT ip FROM ip_bans WHERE until > 0 AND until <= ?",
             (int(now),),
         )
     except Exception:
         rows = []
-    for ip, mc_banned in rows or []:
-        if mc_banned:
-            ok, reply = _rcon_command(f"pardon-ip {ip}")
-            detail = "到期自动解封；MC 服务器解封：" + ("成功" if ok else "失败 - " + str(reply)[:100])
-        else:
-            detail = "到期自动解封（MC 服务器未封禁）"
-        _execute(BOT_DB, "UPDATE ip_bans SET until = 0, mc_banned = 0 WHERE ip = ?", (str(ip),))
+    for (ip,) in rows or []:
+        ip_text = str(ip)
+        ok_unban, reply = _rcon_command(f"pardon-ip {ip_text}")
+        _execute(BOT_DB, "UPDATE ip_bans SET until = 0, mc_banned = 0 WHERE ip = ?", (ip_text,))
         with _ip_ban_lock:
-            _ip_bans.pop(str(ip), None)
-        log_admin_audit("IP 解封", str(ip), detail, actor="系统", ip=str(ip))
-        print(f"[guard] IP 已解封: {ip}", flush=True)
+            _ip_bans.pop(ip_text, None)
+        detail = "到期自动解封"
+        if ok_unban:
+            detail += "；MC 服务器已执行 pardon-ip"
+        else:
+            detail += f"；MC 服务器未执行（{str(reply)[:100]}）"
+        log_admin_audit("IP 解封", ip_text, detail, actor="系统", ip=ip_text)
+        print(f"[guard] IP 已解封: {ip_text}", flush=True)
 
 
 def _ip_ban_reaper_loop() -> None:
@@ -696,6 +699,87 @@ def _start_ip_ban_worker() -> None:
     except Exception:
         pass
     threading.Thread(target=_ip_ban_reaper_loop, daemon=True).start()
+
+
+MC_UNLOGGED_GRACE = int(os.environ.get("MC_UNLOGGED_GRACE", "120") or "120")
+MC_UNLOGGED_KICK_REASON = "未完成登录认证，请重新进入后完成认证"
+_mc_guard_lock = threading.Lock()
+_mc_unlogged_since = {}
+
+
+def _parse_online_players(text: str):
+    """解析 MC `list` 命令输出里的在线玩家名。"""
+    if not text:
+        return []
+    for line in str(text).splitlines():
+        if "online" not in line.lower() and "在线" not in line:
+            continue
+        pos = line.rfind(":")
+        if pos < 0:
+            pos = line.rfind("：")
+        if pos < 0:
+            continue
+        tail = line[pos + 1:].strip()
+        if not tail:
+            return []
+        return [name.strip() for name in tail.split(",") if name.strip()]
+    return []
+
+
+def _mc_authed_names():
+    rows = _query_all(BOT_DB, "SELECT username FROM mc_auth_state WHERE authed = 1")
+    return {str(row[0]) for row in rows or []}
+
+
+def _mc_unlogged_tick(now=None):
+    """检查在线玩家：已认证放行；未认证超过宽限期踢出。
+
+    在线名单来自 RCON `list`，认证状态由 auth token 确认流程维护。
+    """
+    ok, out = _rcon_command("list")
+    if not ok:
+        return
+    names = _parse_online_players(out)
+    now = time.time() if now is None else now
+    authed = _mc_authed_names()
+    with _mc_guard_lock:
+        for name in list(_mc_unlogged_since):
+            if name not in names:
+                _mc_unlogged_since.pop(name, None)
+        for name in names:
+            if name in authed:
+                _mc_unlogged_since.pop(name, None)
+                continue
+            since = _mc_unlogged_since.setdefault(name, now)
+            if now - since < MC_UNLOGGED_GRACE:
+                continue
+            ok_kick, reply = _rcon_command(f"kick {name} {MC_UNLOGGED_KICK_REASON}")
+            if ok_kick:
+                _mc_unlogged_since.pop(name, None)
+                log_admin_audit(
+                    "未认证踢出",
+                    name,
+                    f"在线未完成认证超过 {MC_UNLOGGED_GRACE} 秒",
+                    actor="系统",
+                    ip="",
+                )
+                print(f"[guard] 未认证玩家已踢出: {name}", flush=True)
+            else:
+                print(f"[guard] 踢出未认证玩家失败: {name} ({str(reply)[:100]})", flush=True)
+
+
+def _mc_unlogged_guard_loop():
+    while True:
+        try:
+            _mc_unlogged_tick()
+        except Exception as exc:
+            print(f"[guard] 未认证检查异常: {exc}", flush=True)
+        time.sleep(10)
+
+
+def _start_mc_unlogged_guard():
+    threading.Thread(target=_mc_unlogged_guard_loop, daemon=True).start()
+    print(f"[guard] 未认证在线超时踢出已启用（{MC_UNLOGGED_GRACE} 秒）", flush=True)
 
 
 SAP_API_KEY = os.environ.get("SAP_API_KEY", "")
@@ -759,13 +843,28 @@ if _local_defaults is not None:
     SAP_API_KEY = getattr(_local_defaults, "SAP_API_KEY", SAP_API_KEY)
 
 
+def _mc_authed_set(username: str, authed: bool) -> None:
+    """记录玩家当前会话是否已认证（用于 online 未认证踢出）。"""
+    if not username:
+        return
+    try:
+        _execute(
+            BOT_DB,
+            "INSERT OR REPLACE INTO mc_auth_state(username, authed, updated_at) "
+            "VALUES(?, ?, ?)",
+            (username, 1 if authed else 0, int(time.time())),
+        )
+    except Exception:
+        pass
+
+
 def generate_auth_token() -> str:
     return "".join(secrets.choice(TOKEN_ALPHABET) for _ in range(32))
 
 
 def save_auth_token(token: str, username: str) -> bool:
     now = int(time.time())
-    return _execute(
+    ok = _execute(
         BOT_DB,
         "INSERT INTO auth_tokens(token, username, confirmed, created_at, expires_at) "
         "VALUES(?, ?, 0, ?, ?) "
@@ -773,17 +872,23 @@ def save_auth_token(token: str, username: str) -> bool:
         "created_at=excluded.created_at, expires_at=excluded.expires_at",
         (token, username, now, now + AUTH_TOKEN_TTL),
     )
+    if ok:
+        _mc_authed_set(username, False)
+    return ok
 
 
 def confirm_auth_token(token: str, username: str) -> bool:
     now = int(time.time())
-    return _execute(
+    ok = _execute(
         BOT_DB,
         "INSERT INTO auth_tokens(token, username, confirmed, created_at, expires_at) "
         "VALUES(?, ?, 1, ?, ?) "
         "ON CONFLICT(token) DO UPDATE SET confirmed=1",
         (token, username, now, now + AUTH_TOKEN_TTL),
     )
+    if ok:
+        _mc_authed_set(username, True)
+    return ok
 
 
 def lookup_auth_token(token: str):
@@ -1113,6 +1218,11 @@ def ensure_tables() -> None:
                     "token TEXT PRIMARY KEY, username TEXT NOT NULL, "
                     "confirmed INTEGER NOT NULL DEFAULT 0, "
                     "created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)"
+                )
+                con.execute(
+                    "CREATE TABLE IF NOT EXISTS mc_auth_state ("
+                    "username TEXT PRIMARY KEY, authed INTEGER NOT NULL DEFAULT 0, "
+                    "updated_at INTEGER NOT NULL)"
                 )
                 con.execute(
                     "CREATE TABLE IF NOT EXISTS reset_requests ("
@@ -2862,6 +2972,7 @@ def start_https():
 def main():
     ensure_tables()
     _start_ip_ban_worker()
+    _start_mc_unlogged_guard()
     apply_runtime_config()
     server = ThreadingHTTPServer((HOST, PORT), SiteHandler)
     start_https()
