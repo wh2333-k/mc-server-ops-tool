@@ -420,6 +420,13 @@ body {
   display: none;
 }
 
+.announce-editor {
+  height: 200px;
+  padding: 10px 12px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
 .plugin-hints {
   margin: 12px 0 0;
   font-size: 12px;
