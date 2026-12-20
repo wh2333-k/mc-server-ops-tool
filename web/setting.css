@@ -810,3 +810,21 @@ body {
   white-space: nowrap;
   height: 14px;
 }
+
+/* 两步验证二维码 */
+.totp-qr {
+  margin: 10px 0 14px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  font-size: 13px;
+  color: #6b7280;
+}
+.totp-qr svg {
+  width: 180px;
+  height: 180px;
+  padding: 8px;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 10px;
+}

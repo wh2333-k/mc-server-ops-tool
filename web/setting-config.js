@@ -87,6 +87,7 @@ function applyTheme(hex) {
   const totpSetup = document.getElementById('totpSetup');
   const totpSecret = document.getElementById('totpSecret');
   const totpUri = document.getElementById('totpUri');
+  const totpQr = document.getElementById('totpQr');
   const totpEnableCode = document.getElementById('totpEnableCode');
   const totpEnableBtn = document.getElementById('totpEnableBtn');
   const totpCancelBtn = document.getElementById('totpCancelBtn');
@@ -998,6 +999,26 @@ function applyTheme(hex) {
     }
   }
 
+  function renderTotpQr(uri) {
+    if (!totpQr) return;
+    totpQr.innerHTML = '';
+    if (!uri) return;
+    if (typeof window.qrcode !== 'function') {
+      totpQr.textContent = '二维码库未加载，请手动输入密钥';
+      return;
+    }
+    try {
+      const qr = window.qrcode(0, 'M');
+      qr.addData(uri);
+      qr.make();
+      totpQr.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+      const svg = totpQr.querySelector('svg');
+      if (svg) svg.setAttribute('aria-label', '两步验证二维码');
+    } catch (e) {
+      totpQr.textContent = '二维码生成失败，请手动输入密钥';
+    }
+  }
+
   async function startTotp() {
     const { ok, data } = await api('/api/setting/totp/begin', { method: 'POST' });
     if (!ok) {
@@ -1006,6 +1027,7 @@ function applyTheme(hex) {
     }
     totpSecret.textContent = data.secret || '';
     totpUri.textContent = data.uri || '';
+    renderTotpQr(data.uri || '');
     totpEnableCode.value = '';
     totpSetup.hidden = false;
     totpStartBox.hidden = true;

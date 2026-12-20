@@ -158,7 +158,8 @@
           <h2 class="card__title card__title--sep">两步验证</h2>
           <p class="panel__label" id="totpStatus">加载中…</p>
           <div id="totpSetup" hidden>
-            <p class="panel__label">在手机验证器（Authenticator）里手动输入下面的密钥：</p>
+            <p class="panel__label">用手机验证器（Authenticator）扫描下方二维码，或手动输入密钥：</p>
+            <div class="totp-qr" id="totpQr"></div>
             <div class="totp-secret" id="totpSecret"></div>
             <p class="panel__label totp-uri" id="totpUri"></p>
             <div class="field"><label class="panel__label" for="totpEnableCode">输入验证器当前的 6 位验证码以启用</label><input class="panel__field" type="text" id="totpEnableCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位验证码"></div>
@@ -375,6 +376,7 @@
     </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/qrcode.js"></script>
   <script src="/setting-config.js"></script>
 </body>
 </html>
