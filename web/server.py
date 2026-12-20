@@ -1010,7 +1010,286 @@ def _name_in_use(name: str) -> bool:
     return False
 
 
+_ID_CHANGE_LOCK = threading.Lock()
+
+
+def _offline_uuid(name: str) -> str:
+    """按 Minecraft 离线模式算法计算玩家 UUID（OfflinePlayer:<name> 的 MD5）。"""
+    digest = bytearray(hashlib.md5(("OfflinePlayer:" + name).encode("utf-8")).digest())
+    digest[6] = (digest[6] & 0x0F) | 0x30
+    digest[8] = (digest[8] & 0x3F) | 0x80
+    text = digest.hex()
+    return f"{text[:8]}-{text[8:12]}-{text[12:16]}-{text[16:20]}-{text[20:]}"
+
+
+def _mc_server_root():
+    """由配置页的插件目录推断 MC 服务器根目录。"""
+    try:
+        plugin_dir = str(get_site_config().get("plugin_dir") or "").strip()
+    except Exception:
+        return None
+    if not plugin_dir:
+        return None
+    base = Path(plugin_dir)
+    for cand in (base, base.parent, base.parent.parent, base.parent.parent.parent):
+        if (cand / "world").is_dir() and (cand / "server.properties").is_file():
+            return cand
+    return None
+
+
+def _mc_server_local_port(root: Path) -> int:
+    try:
+        for line in (root / "server.properties").read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("server-port="):
+                return int(line.split("=", 1)[1].strip())
+    except Exception:
+        pass
+    return 25565
+
+
+def _mc_server_running_by_port(root: Path) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", _mc_server_local_port(root)), timeout=0.6):
+            return True
+    except OSError:
+        return False
+
+
+def _mc_online_players(root: Path):
+    """返回 (状态, 在线玩家列表)：ok / unreachable（未运行）/ unknown（运行但 RCON 不可用）。"""
+    ok, output = _rcon_command("list")
+    if ok:
+        text = re.sub(r"\u00a7.", "", str(output or ""))
+        m = re.search(r"(?i)online:\s*(.*)", text)
+        if m:
+            names = [item.strip() for item in m.group(1).split(",") if item.strip()]
+            return "ok", names
+        if "players online" in text.lower():
+            return "ok", []
+        return "unknown", []
+    if _mc_server_running_by_port(root):
+        return "unknown", []
+    return "unreachable", []
+
+
+def _mc_plugin_db_path(root: Path) -> Path:
+    try:
+        plugin_dir = str(get_site_config().get("plugin_dir") or "").strip()
+        if plugin_dir:
+            candidate = Path(plugin_dir) / "data.db"
+            if candidate.is_file():
+                return candidate
+    except Exception:
+        pass
+    return root / "plugins" / "ServerAuthPlatform" / "data.db"
+
+
+def _update_plugin_db_after_rename(db_path: Path, old_uuid: str, new_uuid: str,
+                                   old_name: str, new_name: str) -> None:
+    con = sqlite3.connect(str(db_path), timeout=5)
+    try:
+        con.execute("PRAGMA busy_timeout = 5000")
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+        def table_cols(tbl):
+            return {r[1] for r in con.execute(f"PRAGMA table_info({tbl})")}
+
+        now = int(time.time())
+        with con:
+            for tbl in ("auth_login_log", "auth_remote_tokens", "auth_users", "auth_sessions"):
+                if tbl not in tables:
+                    continue
+                cols = table_cols(tbl)
+                sets, set_args, conds, cond_args = [], [], [], []
+                if "uuid" in cols:
+                    sets.append("uuid = ?")
+                    set_args.append(new_uuid)
+                    conds.append("lower(uuid) = lower(?)")
+                    cond_args.append(old_uuid)
+                if "username" in cols:
+                    sets.append("username = ?")
+                    set_args.append(new_name)
+                    conds.append("lower(username) = lower(?)")
+                    cond_args.append(old_name)
+                if "username_lower" in cols:
+                    sets.append("username_lower = ?")
+                    set_args.append(new_name.lower())
+                    conds.append("lower(username_lower) = lower(?)")
+                    cond_args.append(old_name)
+                if not sets or not conds:
+                    continue
+                con.execute(
+                    f"UPDATE {tbl} SET {', '.join(sets)} WHERE {' OR '.join(conds)}",
+                    set_args + cond_args,
+                )
+            if "auth_uuid_migration" in tables:
+                cols = table_cols("auth_uuid_migration")
+                if {"old_uuid", "new_uuid"}.issubset(cols):
+                    exists = con.execute(
+                        "SELECT 1 FROM auth_uuid_migration "
+                        "WHERE lower(old_uuid) = lower(?) AND lower(new_uuid) = lower(?) LIMIT 1",
+                        (old_uuid, new_uuid),
+                    ).fetchone()
+                    if not exists:
+                        fields = ["old_uuid", "new_uuid"]
+                        values = [old_uuid, new_uuid]
+                        if "username" in cols:
+                            fields.append("username")
+                            values.append(new_name)
+                        if "operator" in cols:
+                            fields.append("operator")
+                            values.append("web-id-change")
+                        if "created_at" in cols:
+                            fields.append("created_at")
+                            values.append(now)
+                        marks = ",".join("?" for _ in fields)
+                        con.execute(
+                            f"INSERT INTO auth_uuid_migration({','.join(fields)}) VALUES({marks})",
+                            values,
+                        )
+    finally:
+        con.close()
+
+
+def _migrate_mc_server_data(old_name: str, new_name: str):
+    """改名时迁移 MC 服务器数据；返回 (ok, 失败原因, undo)。"""
+    root = _mc_server_root()
+    if root is None:
+        return False, "未找到 MC 服务器数据目录（请检查配置页的插件目录）", None
+    state, online = _mc_online_players(root)
+    if state == "unknown":
+        return False, "MC 服务器正在运行但无法确认在线玩家（RCON 不可用），请先停服或检查 RCON 配置", None
+    if state == "ok" and any(str(n).lower() == old_name.lower() for n in (online or [])):
+        return False, "你当前正在游戏中，请先退出游戏再修改游戏 ID", None
+    old_uuid = _offline_uuid(old_name)
+    new_uuid = _offline_uuid(new_name)
+    if old_uuid == new_uuid:
+        return True, "", None
+    world = root / "world"
+    if not world.is_dir():
+        return False, "未找到 MC 服务器的 world 目录", None
+    rels = [
+        ("playerdata", f"{old_uuid}.dat"),
+        ("playerdata", f"{old_uuid}.dat_old"),
+        ("advancements", f"{old_uuid}.json"),
+        ("stats", f"{old_uuid}.json"),
+        (os.path.join("gd656killicon", "playerdata"), f"{old_uuid}.json"),
+    ]
+    planned = []
+    for rel_dir, filename in rels:
+        src = world / rel_dir / filename
+        dst = world / rel_dir / filename.replace(old_uuid, new_uuid, 1)
+        if dst.exists():
+            return False, "新游戏 ID 已有游戏数据，请换一个游戏 ID", None
+        if src.is_file():
+            planned.append((src, dst))
+    ops_path = root / "ops.json"
+    ops_data = None
+    ops_changed = False
+    if ops_path.is_file():
+        try:
+            ops_data = json.loads(ops_path.read_text(encoding="utf-8-sig") or "[]")
+        except Exception:
+            return False, "ops.json 无法解析，已取消改名", None
+        if isinstance(ops_data, list):
+            for entry in ops_data:
+                if isinstance(entry, dict) and (
+                    str(entry.get("uuid", "")).lower() == old_uuid.lower()
+                    or str(entry.get("name", "")).lower() == old_name.lower()
+                ):
+                    ops_changed = True
+                    break
+    plugin_db = _mc_plugin_db_path(root)
+    plugin_db_exists = bool(plugin_db and plugin_db.is_file())
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    backup_dir = root / "id_migration_backup" / f"{old_name}_to_{new_name}_{stamp}"
+    suffix_n = 1
+    while backup_dir.exists():
+        suffix_n += 1
+        backup_dir = root / "id_migration_backup" / f"{old_name}_to_{new_name}_{stamp}_{suffix_n}"
+    try:
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        for src, _dst in planned:
+            target = backup_dir / "world" / src.relative_to(world)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, target)
+        if ops_path.is_file():
+            shutil.copy2(ops_path, backup_dir / "ops.json")
+        if plugin_db_exists:
+            for extra in ("", "-wal", "-shm"):
+                p = Path(str(plugin_db) + extra)
+                if p.is_file():
+                    shutil.copy2(p, backup_dir / ("data.db" + extra))
+    except OSError as exc:
+        return False, f"备份 MC 服务器数据失败：{exc}", None
+    moved = []
+
+    def undo():
+        if plugin_db_exists:
+            for extra in ("", "-wal", "-shm"):
+                p = Path(str(plugin_db) + extra)
+                if p.exists():
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
+            for extra in ("", "-wal", "-shm"):
+                b = backup_dir / ("data.db" + extra)
+                if b.is_file():
+                    shutil.copy2(b, Path(str(plugin_db) + extra))
+        if ops_path.is_file() and (backup_dir / "ops.json").is_file():
+            shutil.copy2(backup_dir / "ops.json", ops_path)
+        for src, dst in reversed(moved):
+            if dst.exists():
+                os.replace(dst, src)
+
+    try:
+        for src, dst in planned:
+            os.replace(src, dst)
+            moved.append((src, dst))
+        if ops_changed and isinstance(ops_data, list):
+            for entry in ops_data:
+                if isinstance(entry, dict) and (
+                    str(entry.get("uuid", "")).lower() == old_uuid.lower()
+                    or str(entry.get("name", "")).lower() == old_name.lower()
+                ):
+                    entry["uuid"] = new_uuid
+                    entry["name"] = new_name
+            tmp_ops = ops_path.with_name("ops.json.tmp")
+            tmp_ops.write_text(json.dumps(ops_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            os.replace(tmp_ops, ops_path)
+        if plugin_db_exists:
+            _update_plugin_db_after_rename(plugin_db, old_uuid, new_uuid, old_name, new_name)
+    except Exception as exc:
+        try:
+            undo()
+        except Exception as undo_exc:
+            print(f"[改名] 回滚 MC 数据失败: {undo_exc}", flush=True)
+        return False, f"迁移 MC 服务器数据失败：{exc}", None
+    print(
+        f"[改名] 已迁移 MC 服务器数据: {old_name} -> {new_name}（备份: {backup_dir}）",
+        flush=True,
+    )
+    return True, "", undo
+
+
 def _apply_id_change(old_name: str, new_name: str):
+    with _ID_CHANGE_LOCK:
+        ok_mc, msg_mc, undo_mc = _migrate_mc_server_data(old_name, new_name)
+        if not ok_mc:
+            return False, msg_mc
+        ok, msg = _apply_id_change_db(old_name, new_name)
+        if not ok:
+            if undo_mc:
+                try:
+                    undo_mc()
+                except Exception as exc:
+                    print(f"[改名] 回滚 MC 数据失败: {exc}", flush=True)
+            return False, msg
+        return True, ""
+
+
+def _apply_id_change_db(old_name: str, new_name: str):
     """事务性地把账号从 old_name 同步改名为 new_name，并记录曾用名。"""
     path = Path(BOT_DB)
     if not path.is_file():
@@ -2048,7 +2327,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
         ok, msg = _apply_id_change(username, new_name)
         if not ok:
             print(f"[改名] 迁移失败: {username} -> {new_name}: {msg}", flush=True)
-            return self.send_json(500, {"success": False, "message": "改名失败，请稍后再试"})
+            return self.send_json(400, {"success": False, "message": msg})
         for rec in _account_sessions.values():
             if rec.get("username") == username:
                 rec["username"] = new_name
@@ -2864,7 +3143,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
         ok, msg = _apply_id_change(account, new_name)
         if not ok:
             print(f"[改名] 审批迁移失败: {account} -> {new_name}: {msg}", flush=True)
-            return self.send_json(500, {"success": False, "message": "改名失败，请稍后再试"})
+            return self.send_json(400, {"success": False, "message": msg})
         for rec in _account_sessions.values():
             if rec.get("username") == account:
                 rec["username"] = new_name
