@@ -1054,6 +1054,9 @@ function applyTheme(hex) {
     }
     showToast('两步验证已开启');
     totpSetup.hidden = true;
+    renderTotpQr('');
+    totpSecret.textContent = '';
+    totpUri.textContent = '';
     totpEnableCode.value = '';
     loadTotpStatus();
   }
@@ -1351,6 +1354,10 @@ function applyTheme(hex) {
     totpCancelBtn.addEventListener('click', function () {
       totpSetup.hidden = true;
       totpStartBox.hidden = false;
+      renderTotpQr('');
+      totpSecret.textContent = '';
+      totpUri.textContent = '';
+      totpEnableCode.value = '';
     });
   }
   if (totpEnableBtn) {
