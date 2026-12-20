@@ -405,10 +405,71 @@ LOGIN_MAX_FAILS = 5
 LOGIN_LOCK_BASE = 30
 LOGIN_LOCK_MAX = 3600
 
-_api_key_fail_count = 0
-_api_key_lock_until = 0.0
 API_KEY_MAX_FAILS = 300
 API_KEY_LOCK_SECONDS = 86400
+TLS_HANDSHAKE_TIMEOUT = 10.0
+MAX_HTTPS_CONNECTIONS = 64
+_api_key_fail_counts = {}
+_api_key_lock_by_ip = {}
+_api_key_state_lock = threading.Lock()
+
+
+def _api_key_locked(ip: str) -> bool:
+    now = time.time()
+    with _api_key_state_lock:
+        until = float(_api_key_lock_by_ip.get(ip, 0))
+        if until and until <= now:
+            _api_key_lock_by_ip.pop(ip, None)
+            _api_key_fail_counts.pop(ip, None)
+            return False
+        return until > now
+
+
+def _api_key_record_fail(ip: str, now=None) -> bool:
+    """记录一次 API Key 失败；达到阈值只锁定该 IP，返回是否刚触发锁定。"""
+    now = time.time() if now is None else now
+    with _api_key_state_lock:
+        count = int(_api_key_fail_counts.get(ip, 0)) + 1
+        if count >= API_KEY_MAX_FAILS:
+            _api_key_lock_by_ip[ip] = now + API_KEY_LOCK_SECONDS
+            _api_key_fail_counts[ip] = 0
+            return True
+        _api_key_fail_counts[ip] = count
+        return False
+
+
+def _api_key_clear_ip(ip: str) -> None:
+    with _api_key_state_lock:
+        _api_key_fail_counts.pop(ip, None)
+        _api_key_lock_by_ip.pop(ip, None)
+
+
+def _api_key_clear_all() -> None:
+    with _api_key_state_lock:
+        _api_key_fail_counts.clear()
+        _api_key_lock_by_ip.clear()
+
+
+def _api_key_locked_any() -> bool:
+    now = time.time()
+    with _api_key_state_lock:
+        for ip, until in list(_api_key_lock_by_ip.items()):
+            if float(until) <= now:
+                _api_key_lock_by_ip.pop(ip, None)
+                _api_key_fail_counts.pop(ip, None)
+            else:
+                return True
+    return False
+
+
+def _is_loopback_ip(ip: str) -> bool:
+    text = str(ip or "").strip()
+    if text.startswith("::ffff:"):
+        text = text[len("::ffff:"):]
+    try:
+        return ipaddress.ip_address(text).is_loopback
+    except ValueError:
+        return False
 
 
 def _login_lock_remain(key):
@@ -1354,6 +1415,16 @@ def get_site_config():
     return config
 
 
+def public_site_config():
+    """配置页可见的配置：只返回白名单键；密钥类只回传是否已配置，不回传明文。"""
+    cfg = get_site_config()
+    data = {key: cfg.get(key, SITE_CONFIG_DEFAULTS.get(key, "")) for key in SITE_CONFIG_DEFAULTS}
+    for key in ("sap_api_key", "bot_secret"):
+        data[f"{key}_set"] = bool(str(cfg.get(key) or "").strip())
+        data[key] = ""
+    return data
+
+
 def apply_runtime_config():
     """把配置页保存的机器人/插件配置应用到运行时变量。"""
     global SAP_DB, SAP_API_KEY, PLUGIN_DEFAULT_DIR
@@ -1803,7 +1874,19 @@ class SiteHandler(SimpleHTTPRequestHandler):
     def end_headers(self):
         # 所有响应禁止缓存，避免更新后浏览器仍用旧页面/脚本
         self.send_header("Cache-Control", "no-store, max-age=0")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
         super().end_headers()
+
+    def setup(self):
+        # 防止慢速请求/慢读阻塞线程（SSE 每 15 秒会发心跳，30 秒读取超时不影响）
+        try:
+            self.connection.settimeout(30.0)
+        except Exception:
+            pass
+        super().setup()
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
@@ -1825,6 +1908,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path.startswith("/bj-yxy/"):
             self.handle_background(parsed.path)
             return
+        if parsed.path == "/setting-config.html" and not self.is_local_request():
+            return self.send_json(403, {"success": False, "message": "配置页仅限本地访问"})
         if parsed.path == "/setting":
             if not self.is_local_request():
                 return self.send_json(403, {"success": False, "message": "配置页仅限本地访问"})
@@ -2014,10 +2099,10 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         self.send_json(404, {"success": False, "message": "接口不存在"})
 
-    def read_json(self):
+    def read_json(self, max_bytes=65536):
         try:
             length = int(self.headers.get("Content-Length") or 0)
-            if length <= 0 or length > 65536:
+            if length <= 0 or length > max_bytes:
                 return None
             return json.loads(self.rfile.read(length).decode("utf-8"))
         except Exception:
@@ -2131,6 +2216,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return self.send_json(401, {"success": False, "message": "账号或密码错误"})
         mc_name = cred[0]
         _login_clear_fail(lock_key)
+        _ip_clear_failures(ip)
         token = secrets.token_urlsafe(32)
         _account_sessions[token] = {
             "username": mc_name,
@@ -2518,14 +2604,26 @@ class SiteHandler(SimpleHTTPRequestHandler):
             _login_log_unsubscribe(sub)
 
     def is_local_request(self):
-        """仅本地访问（Host 为 127.* 或 localhost）允许测试模式/配置页。
+        """仅本机直连（对端为回环地址且 Host 为回环主机名）允许配置页/测试模式。
 
-        HTTPS 监听（通常经隧道暴露到公网）一律不算本地，防止伪造 Host 头绕过。
+        HTTPS 监听（经隧道暴露到公网）不算本地；同时校验对端地址和精确 Host，
+        防止用 Host 头（如 127.0.0.1 或 localhost.evil.com）从外部绕过。
         """
         if not getattr(self.server, "allow_setting", True):
             return False
-        host = (self.headers.get("Host") or "").lower()
-        return host.startswith(("127.", "localhost", "[::1]"))
+        client_ip = self.client_address[0] if self.client_address else ""
+        if not _is_loopback_ip(client_ip):
+            return False
+        host = (self.headers.get("Host") or "").strip().lower()
+        if not host:
+            return False
+        if host.startswith("["):
+            host_name = host[1:].split("]", 1)[0]
+        else:
+            host_name = host.split(":", 1)[0]
+        if host_name == "localhost":
+            return True
+        return _is_loopback_ip(host_name)
 
     def is_test_token(self, token):
         expires = _test_tokens.get(token)
@@ -2535,22 +2633,28 @@ class SiteHandler(SimpleHTTPRequestHandler):
         return self.is_local_request()
 
     def check_api_key(self):
-        global _api_key_fail_count, _api_key_lock_until
-        now = time.time()
-        if _api_key_lock_until > now:
+        ip = self.client_address[0] if self.client_address else ""
+        if _api_key_locked(ip):
             return False
         auth = self.headers.get("Authorization", "")
         provided = auth[len("Bearer "):].strip() if auth.startswith("Bearer ") else ""
         expected = (SAP_API_KEY or "").strip()
         if expected and provided and hmac.compare_digest(provided, expected):
+            _api_key_clear_ip(ip)
+            _ip_clear_failures(ip)
             return True
         if _old_api_key_valid(provided):
+            _api_key_clear_ip(ip)
+            _ip_clear_failures(ip)
             return True
         self._record_ip_fail()
-        _api_key_fail_count += 1
-        if _api_key_fail_count >= API_KEY_MAX_FAILS:
-            _api_key_lock_until = float("inf")
-            print("[site] API Key 失败次数过多，已锁定（需重启服务后解除）", flush=True)
+        if _api_key_record_fail(ip):
+            print(f"[site] API Key 失败次数过多，已锁定该 IP {API_KEY_LOCK_SECONDS} 秒: {ip}", flush=True)
+            log_admin_audit(
+                "API Key 锁定", ip,
+                f"API Key 失败 {API_KEY_MAX_FAILS} 次，已锁定 {API_KEY_LOCK_SECONDS} 秒",
+                actor="系统", ip=ip,
+            )
         return False
 
     def handle_auth_request(self):
@@ -2746,7 +2850,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
             "bot_enabled": BOT_ENABLED,
             "theme_color": get_site_config().get("theme_color", "#12b886"),
             "totp_enabled": totp_enabled,
-            "api_key_locked": _api_key_lock_until > time.time(),
+            "api_key_locked": _api_key_locked_any(),
             "login_locked": any(
                 _login_lock_remain(k) > 0
                 for k in list(_login_failures)
@@ -2765,9 +2869,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
     def handle_setting_unlock(self):
         if not self._admin_guard():
             return
-        global _api_key_fail_count, _api_key_lock_until
-        _api_key_fail_count = 0
-        _api_key_lock_until = 0.0
+        _api_key_clear_all()
         print("[site] 已手动解除 API Key 锁定", flush=True)
         log_admin_audit("解除锁定", "API Key", "手动解除 API Key 失败锁定", ip=self.client_address[0] if self.client_address else "")
         return self.send_json(200, {"success": True})
@@ -2825,6 +2927,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 log_admin_audit("管理员登录", account, "失败（两步验证码错误）", actor="管理员", ip=ip)
                 return self.send_json(401, {"success": False, "totp_required": True, "message": "两步验证码错误"})
         _login_clear_fail(key)
+        _ip_clear_failures(ip)
         log_admin_audit("管理员登录", account, "成功", actor="管理员", ip=ip)
         return self.send_json(200, {"success": True, "token": create_admin_session()})
 
@@ -3164,7 +3267,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
     def handle_setting_config_get(self):
         if not self._admin_guard():
             return
-        return self.send_json(200, {"success": True, "config": get_site_config()})
+        return self.send_json(200, {"success": True, "config": public_site_config()})
 
     def handle_setting_config_save(self):
         if not self._admin_guard():
@@ -3177,6 +3280,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
             if key not in SITE_CONFIG_DEFAULTS:
                 continue
             value = str(value).strip()
+            # 密钥类字段留空表示“保持原值”，避免配置页回显为空时误清空
+            if key in ("sap_api_key", "bot_secret") and not value:
+                continue
             if len(value) > 300:
                 return self.send_json(400, {"success": False, "message": f"{key} 内容过长"})
             if key == "theme_color" and value not in ("#12b886", "#3b82f6", "#8b5cf6", "#ec4899", "#f97316", "#ef4444"):
@@ -3202,12 +3308,12 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 "修改项：" + "、".join(changed),
                 ip=self.client_address[0] if self.client_address else "",
             )
-        return self.send_json(200, {"success": True, "config": get_site_config()})
+        return self.send_json(200, {"success": True, "config": public_site_config()})
 
     def handle_upload_background(self):
         if not self._admin_guard():
             return
-        body = self.read_json()
+        body = self.read_json(max_bytes=12 * 1024 * 1024)
         if not isinstance(body, dict):
             return self.send_json(400, {"success": False, "message": "请求格式错误"})
         name = str(body.get("name") or "").strip()
@@ -3385,7 +3491,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
     def handle_plugin_file_save(self):
         if not self._admin_guard():
             return
-        body = self.read_json()
+        body = self.read_json(max_bytes=2 * 1024 * 1024)
         if not isinstance(body, dict):
             return self.send_json(400, {"success": False, "message": "请求格式错误"})
         file_path = str(body.get("path") or "").strip()
@@ -3407,7 +3513,6 @@ class SiteHandler(SimpleHTTPRequestHandler):
     def handle_setting_rotate_api_key(self):
         if not self._admin_guard():
             return
-        global _api_key_fail_count, _api_key_lock_until
         config = get_site_config()
         plugin_dir = (config.get("plugin_dir") or PLUGIN_DEFAULT_DIR or "").strip()
         if not plugin_dir:
@@ -3457,8 +3562,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 "('site.sap_api_key_old', 'site.sap_api_key_old_expires')",
                 (),
             )
-        _api_key_fail_count = 0
-        _api_key_lock_until = 0.0
+        _api_key_clear_all()
         apply_runtime_config()
         log_admin_audit(
             "轮换 API Key",
@@ -3567,6 +3671,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return self.send_json(404, {"success": False, "message": "该账号还没设置密码，请先点「绑定」设置"})
         if verify_password(password, stored):
             confirm_auth_token(token, bound)
+            _ip_clear_failures(self.client_address[0] if self.client_address else "")
             log_player_login(bound, self.client_address[0] if self.client_address else "", True, "game")
             print(f"[auth] 登录成功，已确认令牌 {token[:8]}... 玩家: {bound}", flush=True)
             return self.send_json(200, {"success": True})
@@ -3644,7 +3749,27 @@ class _ProxyTLSHTTPServer(ThreadingHTTPServer):
 
     def __init__(self, *args, ssl_ctx=None, **kwargs):
         self._ssl_ctx = ssl_ctx
+        self._conn_slots = threading.BoundedSemaphore(MAX_HTTPS_CONNECTIONS)
         super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        if not self._conn_slots.acquire(blocking=False):
+            try:
+                request.close()
+            except Exception:
+                pass
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._conn_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._conn_slots.release()
 
     def get_request(self):
         sock, addr = super().get_request()
@@ -3658,7 +3783,9 @@ class _ProxyTLSHTTPServer(ThreadingHTTPServer):
 
     def finish_request(self, request, client_address):
         try:
+            request.settimeout(TLS_HANDSHAKE_TIMEOUT)
             conn = self._ssl_ctx.wrap_socket(request, server_side=True)
+            conn.settimeout(30.0)
         except Exception:
             try:
                 request.close()

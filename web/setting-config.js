@@ -281,8 +281,8 @@ function applyTheme(hex) {
     } catch (e) {}
     const items = [
       { ok: !!(st && st.initialized), label: '管理员账号已设置', tab: 'admin', tip: '在「管理员账户」设置账号和密码' },
-      { ok: !!(c['bot_appid'] && c['bot_secret']), label: 'QQ 机器人 AppID / AppSecret 已填写', tab: 'bot', tip: '在「机器人设置」填写开放平台信息' },
-      { ok: !!(c['sap_api_key'] && c['plugin_dir']), label: '插件目录 / API Key 已填写', tab: 'bot', tip: '在「机器人设置」→ Minecraft 插件 填写', optional: true },
+      { ok: !!(c['bot_appid'] && c['bot_secret_set']), label: 'QQ 机器人 AppID / AppSecret 已填写', tab: 'bot', tip: '在「机器人设置」填写开放平台信息' },
+      { ok: !!(c['sap_api_key_set'] && c['plugin_dir']), label: '插件目录 / API Key 已填写', tab: 'bot', tip: '在「机器人设置」→ Minecraft 插件 填写', optional: true },
       { ok: !!c['bot_superusers'], label: '机器人管理员 openid 已填写', tab: 'bot', tip: '多个用逗号分隔；留空则首个私聊者成为管理员', optional: true },
       { ok: !!c['public_url'], label: '网站公网地址已填写', tab: 'basic', tip: '用于生成外部审批链接（没用外部审批可不填）', optional: true },
       { ok: !!(c['qq_group_id'] || c['qq_group_url']), label: 'QQ 群号 / 加群链接已填写', tab: 'basic', tip: '注册页会显示加群信息', optional: true },
@@ -330,10 +330,12 @@ function applyTheme(hex) {
     fields.theme_color.value = cfg.theme_color || '#12b886';
     applyTheme(cfg.theme_color || '#12b886');
     botAppid.value = cfg.bot_appid || '';
-    botSecret.value = cfg.bot_secret || '';
+    botSecret.value = '';
+    botSecret.placeholder = cfg.bot_secret_set ? '已配置，留空则不修改' : '请输入 AppSecret';
     botSuperusers.value = cfg.bot_superusers || '';
     sapDb.value = cfg.sap_db || '';
-    sapApiKey.value = cfg.sap_api_key || '';
+    sapApiKey.value = '';
+    sapApiKey.placeholder = cfg.sap_api_key_set ? '已配置，留空则不修改' : '请输入 API Key';
     pluginDirCfg.value = cfg.plugin_dir || '';
   }
 
