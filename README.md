@@ -171,6 +171,14 @@ auth:
 
 所有用户数据统一保存在项目根 `data/`：`data/mc_bot.db`（首次运行自动创建，含管理员账号、QQ 机器人配置、绑定关系、密码哈希等）、`data/certs/`（HTTPS 证书）、`data/site_defaults.py`、`data/background/`（背景图）和 `data/launcher.json`。旧位置（`bot/data/`、`web/certs/`、`web/site_defaults.py`、根目录 `launcher.json`）的数据会在启动时自动迁移过来。数据不会上传到任何服务器。
 
+## 测试与反馈
+
+作者时间精力有限，无法覆盖所有使用场景下的测试；工具的功能与边界情况需要依靠大家在使用中一起验证。
+
+如果你遇到 bug、异常或兼容问题，欢迎通过 GitHub Issues 反馈（请尽量附上复现步骤、相关日志或截图）。反馈前请先确认不是自己的配置问题。请勿在公开场合泄露管理员密码、API Key、QQ 机器人 AppSecret 等敏感信息。
+
+> 本项目为独立第三方工具，重要数据（尤其是 `data/` 目录和 MC 服务器存档）请自行做好备份。
+
 ## 下载
 
 GitHub Releases 提供两种包：
