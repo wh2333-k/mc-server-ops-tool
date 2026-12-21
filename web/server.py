@@ -1949,6 +1949,25 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path.startswith("/background/"):
             self.handle_background(parsed.path)
             return
+        if parsed.path in ("/api/config", "/api/backgrounds", "/api/mc-status",
+                           "/api/player", "/api/bind-status", "/api/reset/status"):
+            if not self._is_lan_request():
+                params = parse_qs(parsed.query)
+                token = (params.get("token") or [""])[0].strip()
+                key = (params.get("key") or [""])[0].strip()
+                token_ok = bool(
+                    token and (
+                        self.is_test_token(token)
+                        or lookup_username(token)
+                        or lookup_account_session(token)
+                        or check_admin_session(token)
+                    )
+                )
+                key_ok = bool(key and self._review_key_ok(key))
+                if not (token_ok or key_ok):
+                    return self.send_json(
+                        403, {"success": False, "message": "缺少或无效的 token"}
+                    )
         if parsed.path == "/setting-config.html" and not self.is_local_request():
             return self.send_json(403, {"success": False, "message": "配置页仅限本地访问"})
         if parsed.path == "/setting":

@@ -23,7 +23,8 @@ function applyTheme(hex) {
 }
 (function () {
   try {
-    fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+    var __t = (new URLSearchParams(window.location.search).get('token') || '').trim();
+    fetch('/api/config' + (__t ? '?token=' + encodeURIComponent(__t) : ''), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
       var c = d && d.config;
       if (c && c.theme_color) applyTheme(c.theme_color);
     }).catch(function () {});
@@ -105,7 +106,7 @@ function applyTheme(hex) {
   // 从 background 目录随机选一张背景
   async function loadRandomBackground() {
     try {
-      const resp = await fetch('/api/backgrounds', { cache: 'no-store' });
+      const resp = await fetch('/api/backgrounds' + (token ? '?token=' + encodeURIComponent(token) : ''), { cache: 'no-store' });
       const data = await resp.json();
       const list = (data && data.images) || [];
       if (list.length) {
@@ -119,7 +120,7 @@ function applyTheme(hex) {
 
   async function applyConfig() {
     try {
-      const resp = await fetch('/api/config', { cache: 'no-store' });
+      const resp = await fetch('/api/config' + (token ? '?token=' + encodeURIComponent(token) : ''), { cache: 'no-store' });
       const data = await resp.json();
       const cfg = (data && data.config) || {};
       if (cfg.qq_group_url) {
