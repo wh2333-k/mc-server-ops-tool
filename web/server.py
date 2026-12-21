@@ -1918,6 +1918,30 @@ class SiteHandler(SimpleHTTPRequestHandler):
     def _record_ip_fail(self):
         _record_ip_failure(self.client_address[0] if self.client_address else "")
 
+    def _is_lan_request(self) -> bool:
+        """内网/回环访问且 Host 为本地地址时，登录页可免 token（内网豁免）。"""
+        peer = self.client_address[0] if self.client_address else ""
+        try:
+            addr = ipaddress.ip_address(str(peer).strip())
+        except ValueError:
+            return False
+        if not (addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_unspecified):
+            return False
+        host = (self.headers.get("Host") or "").strip().lower()
+        if not host:
+            return False
+        if host.startswith("["):
+            hostname = host[1:host.find("]")] if "]" in host else host[1:]
+        else:
+            hostname = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+        if hostname == "localhost":
+            return True
+        try:
+            haddr = ipaddress.ip_address(hostname)
+        except ValueError:
+            return False
+        return bool(haddr.is_private or haddr.is_loopback or haddr.is_link_local or haddr.is_unspecified)
+
     def do_GET(self):
         parsed = urlparse(self.path)
         if self._ip_ban_response():
@@ -2021,6 +2045,11 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path.startswith("/auth/status/"):
             self.handle_auth_status(parsed.path)
             return
+        if parsed.path in ("/", "/login", "/index.html"):
+            token_text = (parse_qs(parsed.query).get("token") or [""])[0].strip()
+            if not token_text and not self._is_lan_request():
+                self.send_json(403, {"success": False, "message": "请从 Minecraft 服务器登录入口进入（缺少 token）"})
+                return
         if parsed.path in ("/", "/login"):
             self.path = "/index.html"
             parsed = urlparse(self.path)
@@ -2282,8 +2311,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
         pending = _query_one(
             BOT_DB,
             "SELECT id, new_name, created_at FROM id_changes "
-            "WHERE account = ? COLLATE NOCASE AND status = 'pending' LIMIT 1",
-            (username,),
+            "WHERE account = ? COLLATE NOCASE AND status = 'pending' "
+            "AND expires_at > ? LIMIT 1",
+            (username, int(time.time())),
         )
         pending_id_change = (
             {"id": pending[0], "new_name": pending[1], "created_at": int(pending[2])}
@@ -2385,8 +2415,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
             pending = _query_one(
                 BOT_DB,
                 "SELECT id FROM id_changes WHERE account = ? COLLATE NOCASE "
-                "AND status = 'pending' LIMIT 1",
-                (username,),
+                "AND status = 'pending' AND expires_at > ? LIMIT 1",
+                (username, now),
             )
             if pending:
                 return self.send_json(400, {
@@ -2396,8 +2426,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
             pending_name = _query_one(
                 BOT_DB,
                 "SELECT id FROM id_changes WHERE status = 'pending' "
-                "AND new_name = ? COLLATE NOCASE LIMIT 1",
-                (new_name,),
+                "AND new_name = ? COLLATE NOCASE AND expires_at > ? LIMIT 1",
+                (new_name, now),
             )
             if pending_name:
                 return self.send_json(400, {
