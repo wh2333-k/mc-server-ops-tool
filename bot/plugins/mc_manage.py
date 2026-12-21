@@ -1,13 +1,15 @@
 import os
+import json
 import time
 import uuid
 import re
 import asyncio
 import sys
+import sqlite3
 import httpx
 from mcrcon import MCRcon
 
-from nonebot import get_driver, on_command
+from nonebot import get_driver, on_command, on_message
 from nonebot.adapters.qq import Bot, C2CMessageCreateEvent, GroupAtMessageCreateEvent, Message, MessageSegment
 from nonebot.adapters.qq.models import SetMemberMuteState
 from nonebot.permission import SUPERUSER
@@ -150,33 +152,35 @@ async def auth_request(request: Request):
     db.token_create(token, username, ip, server_id)
     print(f"[生成令牌] {token} | 玩家: {username}")
 
-    # 发送群通知（官方协议用 group_openid；每次从 config 表实时读取）
+    # 发送私信通知：绑定成员优先，未绑定则推送给管理员（命令统一私聊处理）
+    for bot in driver.bots.values():
+        try:
+            bound_openid = db.bind_get(username)
+            notified = False
+            if bound_openid:
+                msg = f"🔐 游戏登录验证申请\n游戏ID：{username}\nIP：{ip}\n请私聊回复：\n/确认 或 /拒绝"
+                try:
+                    await bot.post_c2c_messages(openid=bound_openid, msg_type=0, content=msg)
+                    print(f"[私信通知] 已发送 | 绑定成员: {bound_openid[:8]}")
+                    notified = True
+                except Exception as e:
+                    print(f"[私信通知] 绑定成员发送失败: {e}")
+            if not notified:
+                owner_openid = _load_owner_c2c()
+                if owner_openid:
+                    try:
+                        owner_msg = f"🔔 登录验证申请\n游戏ID：{username}\nIP：{ip}\n请在私聊回复：\n/确认 或 /拒绝（无token时：仅1条待确认才直接处理，多条请带token）"
+                        await bot.post_c2c_messages(openid=owner_openid, msg_type=0, content=owner_msg)
+                        print(f"[私信通知] 已推送管理员 {owner_openid[:8]}")
+                        notified = True
+                    except Exception as e2:
+                        print(f"[私信通知] 管理员发送失败: {e2}")
+            if not notified:
+                print("[私信通知] 未发送：机器人未连接/绑定成员无有效私聊 openid/无管理员")
+            break
+        except Exception as e:
+            print(f"[私信通知] 发送失败: {e}")
     group_openid = _notify_group_openid()
-    if group_openid:
-        for bot in driver.bots.values():
-            try:
-                bound_openid = db.bind_get(username)
-                if bound_openid:
-                    msg = f"🔐 游戏登录验证申请\n游戏ID：{username}\nIP：{ip}\n绑定成员请【@我】后回复：\n/确认 或 /拒绝"
-                    await bot.post_group_messages(group_openid=group_openid, msg_type=0, content=msg)
-                    print(f"[群通知] 已发送 | 绑定成员: {bound_openid}")
-                else:
-                    # 未绑定账号：私信推送给管理员，群内只提示已通知管理员
-                    owner_openid = _load_owner_c2c()
-                    if owner_openid:
-                        try:
-                            owner_msg = f"🔔 未绑定账号登录申请\n游戏ID：{username}\nIP：{ip}\n请在私聊回复：\n/确认 或 /拒绝（无token时：仅1条待确认才直接处理，多条请带token）"
-                            await bot.post_c2c_messages(openid=owner_openid, msg_type=0, content=owner_msg)
-                            print(f"[私信通知] 已推送管理员 {owner_openid[:8]}")
-                        except Exception as e2:
-                            print(f"[私信通知] 发送失败: {e2}")
-                    group_msg = f"⚠️ 未绑定账号登录申请\n游戏ID：{username}\nIP：{ip}\n（已推送管理员私信处理）"
-                    await bot.post_group_messages(group_openid=group_openid, msg_type=0, content=group_msg)
-                break
-            except Exception as e:
-                print(f"[群通知] 发送失败: {e}")
-    else:
-        print("[提示] 通知群 openid 未配置，跳过群通知")
 
     # 登录申请 → 解除禁言 60s（让群成员能回复确认/拒绝），随后自动恢复
     if MUTE_ENABLED and group_openid:
@@ -311,28 +315,28 @@ async def _capture_group_openid(group_openid: str):
     print(f"[群openid] 已自动记录测试群: {group_openid}")
 
 
-async def reply(bot: Bot, event: GroupAtMessageCreateEvent, content: str):
-    # 每次群消息都自动记录该群 openid（若当前未设置）
-    await _capture_group_openid(event.group_openid)
-    # msg_id 回传 => 被动回复（官方协议要求，否则报 40034105 主动消息无权限）
-    await bot.post_group_messages(group_openid=event.group_openid, msg_type=0, content=content, msg_id=getattr(event, "id", None))
+async def reply(bot: Bot, event, content: str):
+    """统一私聊回复（QQ 官方机器人私信）。msg_id 回传 => 被动回复。"""
+    if isinstance(event, C2CMessageCreateEvent):
+        await bot.post_c2c_messages(openid=event.get_user_id(), msg_type=0, content=content, msg_id=getattr(event, "id", None))
 
 async def respond(bot: Bot, event, content: str):
-    """通用回复：群@事件走群，C2C事件走私聊。"""
-    if isinstance(event, GroupAtMessageCreateEvent):
-        await _capture_group_openid(event.group_openid)
-        await bot.post_group_messages(group_openid=event.group_openid, msg_type=0, content=content, msg_id=getattr(event, "id", None))
-    elif isinstance(event, C2CMessageCreateEvent):
-        await bot.post_c2c_messages(openid=event.get_user_id(), msg_type=0, content=content, msg_id=getattr(event, "id", None))
-    else:
-        raise TypeError(f"不支持的回复事件类型: {type(event)}")
+    """兼容旧调用：只走私聊回复。"""
+    await reply(bot, event, content)
+
+# 群内仅静默记录群 openid（供公告/通知使用），不发送任何回复
+_group_watch = on_message(priority=1, block=False)
+
+@_group_watch.handle()
+async def _watch_group(event: GroupAtMessageCreateEvent):
+    await _capture_group_openid(event.group_openid)
 
 
 # ========== 验证码绑定（网页生成验证码）==========
 bind_cmd = on_command("绑定", priority=3, block=True)
 
 @bind_cmd.handle()
-async def handle_bind(bot: Bot, event: GroupAtMessageCreateEvent):
+async def handle_bind(bot: Bot, event: C2CMessageCreateEvent):
     # 用法：/绑定 <6位验证码>，验证码在网页绑定页面点击「下一步」后生成
     arg = _cmd_arg(event, "绑定").strip()
     code = arg.split()[0] if arg else ""
@@ -358,10 +362,13 @@ async def handle_bind(bot: Bot, event: GroupAtMessageCreateEvent):
 
 
 # ========== 管理员：通过/拒绝绑定申请 ==========
-bind_ok_cmd = on_command("绑定通过", permission=SUPERUSER, priority=3, block=True)
+bind_ok_cmd = on_command("绑定通过", priority=3, block=True)
 
 @bind_ok_cmd.handle()
-async def handle_bind_ok(bot: Bot, event: GroupAtMessageCreateEvent):
+async def handle_bind_ok(bot: Bot, event: C2CMessageCreateEvent):
+    if not _is_admin(event.get_user_id()):
+        await reply(bot, event, "❌ 你没有权限使用此命令")
+        return
     arg = _cmd_arg(event, "绑定通过").strip()
     mc_name = arg.split()[0] if arg else ""
     openid = db.pending_get(mc_name) if mc_name else None
@@ -373,10 +380,13 @@ async def handle_bind_ok(bot: Bot, event: GroupAtMessageCreateEvent):
     await reply(bot, event, f"✅ 已通过绑定\nMC账号：{mc_name}\n申请人：{openid[:12]}...")
 
 
-bind_no_cmd = on_command("绑定拒绝", permission=SUPERUSER, priority=3, block=True)
+bind_no_cmd = on_command("绑定拒绝", priority=3, block=True)
 
 @bind_no_cmd.handle()
-async def handle_bind_no(bot: Bot, event: GroupAtMessageCreateEvent):
+async def handle_bind_no(bot: Bot, event: C2CMessageCreateEvent):
+    if not _is_admin(event.get_user_id()):
+        await reply(bot, event, "❌ 你没有权限使用此命令")
+        return
     arg = _cmd_arg(event, "绑定拒绝").strip()
     mc_name = arg.split()[0] if arg else ""
     if not mc_name or db.pending_get(mc_name) is None:
@@ -387,10 +397,13 @@ async def handle_bind_no(bot: Bot, event: GroupAtMessageCreateEvent):
 
 
 # ========== 管理员：查看绑定列表 ==========
-binds_cmd = on_command("绑定列表", permission=SUPERUSER, priority=3, block=True)
+binds_cmd = on_command("绑定列表", priority=3, block=True)
 
 @binds_cmd.handle()
-async def handle_binds(bot: Bot, event: GroupAtMessageCreateEvent):
+async def handle_binds(bot: Bot, event: C2CMessageCreateEvent):
+    if not _is_admin(event.get_user_id()):
+        await reply(bot, event, "❌ 你没有权限使用此命令")
+        return
     rows = db.bind_list()
     if not rows:
         await reply(bot, event, "当前没有绑定关系")
@@ -402,10 +415,13 @@ async def handle_binds(bot: Bot, event: GroupAtMessageCreateEvent):
 
 
 # ========== 管理员：解绑 ==========
-unbind_cmd = on_command("解绑", permission=SUPERUSER, priority=3, block=True)
+unbind_cmd = on_command("解绑", priority=3, block=True)
 
 @unbind_cmd.handle()
-async def handle_unbind(bot: Bot, event: GroupAtMessageCreateEvent):
+async def handle_unbind(bot: Bot, event: C2CMessageCreateEvent):
+    if not _is_admin(event.get_user_id()):
+        await reply(bot, event, "❌ 你没有权限使用此命令")
+        return
     raw = _cmd_arg(event, "解绑")
     if not raw:
         await reply(bot, event, "用法：/解绑 <MC游戏ID>")
@@ -470,7 +486,7 @@ async def _admin_pick_pending(bot: Bot, event):
 
 
 @confirm_cmd.handle()
-async def handle_confirm(bot: Bot, event):
+async def handle_confirm(bot: Bot, event: C2CMessageCreateEvent):
     token = _cmd_arg(event, "确认")
     user_openid = event.get_user_id()
     is_admin = _is_admin(user_openid)
@@ -520,7 +536,7 @@ async def handle_confirm(bot: Bot, event):
 deny_cmd = on_command("拒绝", priority=2, block=True)
 
 @deny_cmd.handle()
-async def handle_deny(bot: Bot, event):
+async def handle_deny(bot: Bot, event: C2CMessageCreateEvent):
     token = _cmd_arg(event, "拒绝")
     user_openid = event.get_user_id()
     is_admin = _is_admin(user_openid)
@@ -575,10 +591,13 @@ async def handle_deny(bot: Bot, event):
 
 
 # ========== 管理员：通过 ==========
-approve_cmd = on_command("通过", permission=SUPERUSER, priority=2, block=True)
+approve_cmd = on_command("通过", priority=2, block=True)
 
 @approve_cmd.handle()
-async def handle_approve(bot: Bot, event: GroupAtMessageCreateEvent):
+async def handle_approve(bot: Bot, event: C2CMessageCreateEvent):
+    if not _is_admin(event.get_user_id()):
+        await reply(bot, event, "❌ 你没有权限使用此命令")
+        return
     token = _cmd_arg(event, "通过")
     data = db.token_get(token) if token else None
     if not token or data is None:
@@ -729,7 +748,7 @@ async def _decide_reset(bot, event, req_id: str, approve: bool):
     if not owner:
         await reply(bot, event, "❌ 该账号没有绑定QQ，无法审批")
         return
-    if sender != owner and sender not in superusers:
+    if sender != owner and not _is_admin(sender):
         await reply(bot, event, "❌ 只有该账号的绑定成员可以审批")
         return
 
@@ -745,7 +764,7 @@ reset_ok_cmd = on_command("重置通过", priority=3, block=True)
 
 
 @reset_ok_cmd.handle()
-async def handle_reset_ok(bot: Bot, event: GroupAtMessageCreateEvent):
+async def handle_reset_ok(bot: Bot, event: C2CMessageCreateEvent):
     arg = _cmd_arg(event, "重置通过").strip()
     await _decide_reset(bot, event, arg.split()[0] if arg else "", True)
 
@@ -754,9 +773,53 @@ reset_no_cmd = on_command("重置拒绝", priority=3, block=True)
 
 
 @reset_no_cmd.handle()
-async def handle_reset_no(bot: Bot, event: GroupAtMessageCreateEvent):
+async def handle_reset_no(bot: Bot, event: C2CMessageCreateEvent):
     arg = _cmd_arg(event, "重置拒绝").strip()
     await _decide_reset(bot, event, arg.split()[0] if arg else "", False)
+
+
+# ========== 用户中心入口 ==========
+usercenter_cmd = on_command("用户中心", priority=3, block=True)
+
+
+@usercenter_cmd.handle()
+async def handle_usercenter(bot: Bot, event: C2CMessageCreateEvent):
+    base = (db.config_get("site.public_url", "") or "").strip().rstrip("/")
+    if not base:
+        await reply(bot, event, "❌ 管理员还未配置公网地址，请稍后再试")
+        return
+    link = base + "/account"
+    await reply(
+        bot,
+        event,
+        "👤 用户中心\n"
+        f"{link}\n"
+        "用游戏ID + 密码登录后可：\n"
+        "• 查看 QQ 绑定状态与最近登录记录\n"
+        "• 修改密码（需走找回密码审批）\n"
+        "• 解绑 / 重新绑定 QQ（凭验证码重绑）",
+    )
+
+
+# ========== 帮助 ==========
+help_cmd = on_command("帮助", priority=3, block=True)
+
+
+@help_cmd.handle()
+async def handle_help(bot: Bot, event: C2CMessageCreateEvent):
+    await reply(
+        bot,
+        event,
+        "📖 可用命令（均走私聊）\n"
+        "/状态 —— 查询服务器状态\n"
+        "/用户中心 —— 获取账号中心链接\n"
+        "/查询 —— 查看我的绑定/待确认申请\n"
+        "/绑定 <6位验证码> —— 提交绑定\n"
+        "/解绑 <游戏ID> —— 解绑（管理员）\n"
+        "/绑定列表 —— 查看绑定列表（管理员）\n"
+        "/确认 /拒绝 —— 处理绑定申请（管理员）\n"
+        "/重置通过 /重置拒绝 <审批码> —— 审批找回密码（绑定成员/管理员）",
+    )
 
 
 # ========== Minecraft 客户端快捷下载 ==========
@@ -764,7 +827,7 @@ mc_download_cmd = on_command("MC快捷下载", priority=3, block=True)
 
 
 @mc_download_cmd.handle()
-async def handle_mc_download(bot: Bot, event):
+async def handle_mc_download(bot: Bot, event: C2CMessageCreateEvent):
     content = (
         "PC端：https://4007794148.share.123pan.cn/123pan/AIa4wh-Lou7v?pwd=2402#\n"
         "MB（手机）端：https://4007794148.share.123pan.cn/123pan/AIa4wh-weJcv?pwd=2402#"
@@ -772,7 +835,7 @@ async def handle_mc_download(bot: Bot, event):
     await respond(bot, event, content)
 
 
-# ========== 找回密码：群通知轮询 ==========
+# ========== 找回密码：私信通知轮询 ==========
 _reset_notify_task = None
 
 
@@ -785,8 +848,7 @@ async def _startup_reset_notify():
         while True:
             try:
                 await asyncio.sleep(3)
-                group = _notify_group_openid()
-                if not group or not driver.bots:
+                if not driver.bots:
                     continue
                 for row in db.reset_request_pending_unnotified():
                     if int(row["expires_at"]) < int(time.time()):
@@ -799,19 +861,27 @@ async def _startup_reset_notify():
                     msg = (
                         f"🔐 账号 {row['mc_name']} 请求重置密码\n"
                         f"审批码：{row['id']}\n"
-                        f"绑定成员请回复：/重置通过 {row['id']} 或 /重置拒绝 {row['id']}\n"
+                        f"请在私聊回复：/重置通过 {row['id']} 或 /重置拒绝 {row['id']}\n"
                         f"（5 分钟内有效，非本人操作请忽略）"
                     )
                     sent = False
                     for bot in driver.bots.values():
                         try:
-                            await bot.post_group_messages(
-                                group_openid=group, msg_type=0, content=msg
-                            )
+                            await bot.post_c2c_messages(openid=owner, msg_type=0, content=msg)
                             sent = True
                         except Exception as exc:
-                            print(f"[重置] 群通知失败: {exc}")
+                            print(f"[重置] 绑定成员私信失败: {exc}")
                         break
+                    if not sent:
+                        admin_openid = _load_owner_c2c()
+                        if admin_openid and admin_openid != owner:
+                            for bot in driver.bots.values():
+                                try:
+                                    await bot.post_c2c_messages(openid=admin_openid, msg_type=0, content=msg)
+                                    sent = True
+                                except Exception as exc:
+                                    print(f"[重置] 管理员私信失败: {exc}")
+                                break
                     if sent:
                         db.reset_request_mark_notified(row["id"])
             except asyncio.CancelledError:
@@ -820,3 +890,141 @@ async def _startup_reset_notify():
                 print(f"[重置] 通知循环异常: {exc}")
 
     _reset_notify_task = asyncio.create_task(_loop())
+
+
+# ========== 群公告：轮询发送（配置页写入 announce_pending） ==========
+_announce_task = None
+
+
+@driver.on_startup
+async def _startup_announce_notify():
+    global _announce_task
+    print("[公告] 群公告轮询任务已挂起")
+
+    async def _loop():
+        while True:
+            try:
+                await asyncio.sleep(2)
+                raw = db.config_get("announce_pending", "")
+                if not raw:
+                    continue
+                try:
+                    job = json.loads(raw)
+                except Exception:
+                    continue
+                jid = str(job.get("id") or "")
+                if not jid or db.config_get("announce_done", "") == jid:
+                    continue
+                content = str(job.get("content") or "").strip()
+                if not content:
+                    continue
+                group = _notify_group_openid()
+                if not group or not driver.bots:
+                    continue
+                sent = False
+                for bot in driver.bots.values():
+                    try:
+                        await bot.post_group_messages(
+                            group_openid=group, msg_type=0, content="📢 公告\n" + content
+                        )
+                        sent = True
+                    except Exception as exc:
+                        print(f"[公告] 群公告发送失败: {exc}")
+                    break
+                if sent:
+                    db.config_set("announce_done", jid)
+                    db.config_set("announce_error", "")
+                    print(f"[公告] 已发送公告 {jid[:8]} 到群 {group[:8]}")
+                else:
+                    db.config_set(
+                        "announce_error",
+                        f"最近一次发送失败（{time.strftime('%Y-%m-%d %H:%M:%S')}），将自动重试",
+                    )
+                    await asyncio.sleep(18)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                print(f"[公告] 轮询异常: {exc}")
+
+    _announce_task = asyncio.create_task(_loop())
+
+
+# ========== 私信通知队列：轮询发送（网页写入 dm_queue） ==========
+_dm_task = None
+
+
+def _dm_db_path():
+    path = getattr(db, "DB_PATH", "") if db else ""
+    if path:
+        return path
+    base = os.environ.get("SITE_DATA_DIR") or os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data"
+    )
+    return os.path.join(base, "mc_bot.db")
+
+
+def _dm_rows():
+    try:
+        con = sqlite3.connect(_dm_db_path(), timeout=5)
+        con.row_factory = sqlite3.Row
+        try:
+            rows = con.execute(
+                "SELECT id, openid, content FROM dm_queue "
+                "WHERE sent_at IS NULL AND fail_count < 5 ORDER BY id LIMIT 10"
+            ).fetchall()
+        finally:
+            con.close()
+        return rows
+    except Exception as exc:
+        print(f"[私信] 读取通知队列失败: {exc}")
+        return []
+
+
+def _dm_mark(dm_id, ok=True):
+    try:
+        con = sqlite3.connect(_dm_db_path(), timeout=5)
+        try:
+            if ok:
+                con.execute("UPDATE dm_queue SET sent_at = ? WHERE id = ?", (int(time.time()), dm_id))
+            else:
+                con.execute("UPDATE dm_queue SET fail_count = fail_count + 1 WHERE id = ?", (dm_id,))
+            con.commit()
+        finally:
+            con.close()
+    except Exception as exc:
+        print(f"[私信] 写入通知状态失败: {exc}")
+
+
+@driver.on_startup
+async def _startup_dm_notify():
+    global _dm_task
+    print("[私信] 通知队列轮询任务已挂起")
+
+    async def _loop():
+        while True:
+            try:
+                await asyncio.sleep(2)
+                if not driver.bots:
+                    continue
+                for row in _dm_rows():
+                    dm_id = int(row["id"])
+                    openid = str(row["openid"] or "").strip()
+                    content = str(row["content"] or "").strip()
+                    if not openid or not content:
+                        _dm_mark(dm_id, ok=True)
+                        continue
+                    sent = False
+                    for bot in driver.bots.values():
+                        try:
+                            await bot.post_c2c_messages(openid=openid, msg_type=0, content=content)
+                            sent = True
+                        except Exception as exc:
+                            print(f"[私信] 通知发送失败: {exc}")
+                        break
+                    _dm_mark(dm_id, ok=bool(sent))
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                print(f"[私信] 通知循环异常: {exc}")
+
+    _dm_task = asyncio.create_task(_loop())

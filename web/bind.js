@@ -23,7 +23,8 @@ function applyTheme(hex) {
 }
 (function () {
   try {
-    fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+    var __t = (new URLSearchParams(window.location.search).get('token') || '').trim();
+    fetch('/api/config' + (__t ? '?token=' + encodeURIComponent(__t) : ''), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
       var c = d && d.config;
       if (c && c.theme_color) applyTheme(c.theme_color);
     }).catch(function () {});
@@ -102,10 +103,10 @@ function applyTheme(hex) {
     }
   }
 
-  // 从 bj-yxy 目录随机选一张背景
+  // 从 background 目录随机选一张背景
   async function loadRandomBackground() {
     try {
-      const resp = await fetch('/api/backgrounds', { cache: 'no-store' });
+      const resp = await fetch('/api/backgrounds' + (token ? '?token=' + encodeURIComponent(token) : ''), { cache: 'no-store' });
       const data = await resp.json();
       const list = (data && data.images) || [];
       if (list.length) {
@@ -119,7 +120,7 @@ function applyTheme(hex) {
 
   async function applyConfig() {
     try {
-      const resp = await fetch('/api/config', { cache: 'no-store' });
+      const resp = await fetch('/api/config' + (token ? '?token=' + encodeURIComponent(token) : ''), { cache: 'no-store' });
       const data = await resp.json();
       const cfg = (data && data.config) || {};
       if (cfg.qq_group_url) {
@@ -173,6 +174,7 @@ function applyTheme(hex) {
   }
 
   function showBoundSuccess() {
+    setStep(0);
     codeStep.classList.add('is-done');
     document.getElementById('codeLabel').hidden = true;
     codeValue.textContent = '绑定成功';
@@ -221,7 +223,19 @@ function applyTheme(hex) {
   let botEnabled = false;
   let hasPassword = false;
 
+  function setStep(step) {
+    const bar = document.getElementById('bindSteps');
+    if (!bar) return;
+    bar.hidden = !step;
+    bar.querySelectorAll('.steps__item').forEach(function (el) {
+      const n = Number(el.getAttribute('data-step'));
+      el.classList.toggle('is-done', step > 0 && n < step);
+      el.classList.toggle('is-active', n === step);
+    });
+  }
+
   function showNotice(text, actionText) {
+    setStep(0);
     bindForm.hidden = true;
     stepJoin.hidden = true;
     codeStep.hidden = true;
@@ -273,12 +287,14 @@ function applyTheme(hex) {
 
   function showJoin(code) {
     pendingCode = code;
+    setStep(2);
     bindForm.hidden = true;
     codeStep.hidden = true;
     stepJoin.hidden = false;
   }
 
   function showCode(code) {
+    setStep(3);
     codeValue.textContent = code;
     codeInline.textContent = code;
     bindForm.hidden = true;

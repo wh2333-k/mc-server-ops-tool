@@ -212,6 +212,41 @@ body {
   display: none !important;
 }
 
+/* 登录页服务器状态 */
+.mc-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border: 1px solid var(--theme-border-soft);
+  border-radius: 10px;
+  background: var(--theme-softer);
+  color: var(--theme-dark);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.mc-status__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #94a3b8;
+  flex: none;
+}
+.mc-status[data-state="online"] .mc-status__dot {
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18);
+}
+.mc-status[data-state="offline"] .mc-status__dot {
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.16);
+}
+.mc-status__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* 外部审批列表 */
 .review-item {
   display: flex;

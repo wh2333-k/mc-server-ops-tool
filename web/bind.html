@@ -12,6 +12,12 @@
 
     <section class="panel">
       <h1 class="panel__title">注册</h1>
+      <div class="steps" id="bindSteps">
+        <span class="steps__item is-active" data-step="1">① 设置密码</span>
+        <span class="steps__item" data-step="2">② 加入 QQ 群</span>
+        <span class="steps__item" data-step="3">③ 群内发验证码</span>
+      </div>
+      <p class="bind-hint">密码至少 6 位；注册后按提示加群并在群里发送绑定指令，用于接收登录确认。</p>
 
       <form class="bind-form" id="bindForm" novalidate>
         <label class="panel__label" for="username">用户名</label>

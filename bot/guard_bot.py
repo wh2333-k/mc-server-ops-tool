@@ -55,19 +55,25 @@ def _migrate_legacy_data() -> None:
     for name in ("cert.pem", "key.pem"):
         move(CODE_ROOT / "web" / "certs" / name, DATA_DIR / "certs" / name)
     move(CODE_ROOT / "web" / "site_defaults.py", DATA_DIR / "site_defaults.py")
-    old_bg = CODE_ROOT / "web" / "bj-yxy"
-    if old_bg.is_dir():
-        for src in sorted(old_bg.rglob("*")):
-            if src.is_file():
-                move(src, DATA_DIR / "bj-yxy" / src.relative_to(old_bg))
+    bg_target = DATA_DIR / "background"
+    for src_dir in (DATA_DIR / "bj-yxy", CODE_ROOT / "web" / "bj-yxy"):
+        if not src_dir.is_dir():
+            continue
         try:
-            for sub in sorted(
-                (p for p in old_bg.rglob("*") if p.is_dir()),
-                key=lambda p: len(p.parts),
-                reverse=True,
-            ):
-                sub.rmdir()
-            old_bg.rmdir()
+            if not bg_target.exists():
+                bg_target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(src_dir), str(bg_target))
+            else:
+                for src in sorted(src_dir.rglob("*")):
+                    if src.is_file():
+                        move(src, bg_target / src.relative_to(src_dir))
+                for sub in sorted(
+                    (p for p in src_dir.rglob("*") if p.is_dir()),
+                    key=lambda p: len(p.parts),
+                    reverse=True,
+                ):
+                    sub.rmdir()
+                src_dir.rmdir()
         except OSError:
             pass
     for base in dict.fromkeys((DATA_DIR.parent, CODE_ROOT)):

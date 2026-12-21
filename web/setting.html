@@ -32,6 +32,10 @@
         <input class="panel__field" type="text" id="loginAccount" autocomplete="username" placeholder="管理员账号">
         <label class="panel__label" for="loginPassword">管理密码</label>
         <input class="panel__field" type="password" id="loginPassword" autocomplete="current-password" placeholder="输入管理密码">
+        <div id="totpRow" hidden>
+          <label class="panel__label" for="loginTotp">两步验证码</label>
+          <input class="panel__field" type="text" id="loginTotp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="验证器 6 位验证码">
+        </div>
         <button class="btn btn--primary btn--block" type="button" id="loginBtn">登录</button>
       </div>
     </div>

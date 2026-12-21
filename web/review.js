@@ -23,7 +23,8 @@ function applyTheme(hex) {
 }
 (function () {
   try {
-    fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+    var __k = (new URLSearchParams(window.location.search).get('key') || '').trim();
+    fetch('/api/config' + (__k ? '?key=' + encodeURIComponent(__k) : ''), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
       var c = d && d.config;
       if (c && c.theme_color) applyTheme(c.theme_color);
     }).catch(function () {});

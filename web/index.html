@@ -12,6 +12,10 @@
 
     <section class="panel">
       <h1 class="panel__title">登录服务器</h1>
+      <div class="mc-status" id="mcStatus" data-state="loading" aria-live="polite">
+        <span class="mc-status__dot"></span>
+        <span class="mc-status__text" id="mcStatusText">服务器状态检测中…</span>
+      </div>
       <form class="login-form" id="loginForm" novalidate>
         <label class="panel__label" for="account">游戏ID<span class="req">*</span></label>
         <input class="panel__field" type="text" id="account" autocomplete="off" placeholder="游戏ID">

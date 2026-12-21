@@ -33,8 +33,20 @@
           <span class="nav__icon">✎</span><span class="nav__label">找回密码审批</span>
         </button>
 
+        <button class="tab nav__item" type="button" data-tab="idchange" id="navIdChange" hidden>
+          <span class="nav__icon">✎</span><span class="nav__label">改名审批</span>
+        </button>
+
         <button class="tab nav__item" type="button" data-tab="logins">
           <span class="nav__icon">▤</span><span class="nav__label">登录记录</span>
+        </button>
+
+        <button class="tab nav__item" type="button" data-tab="stats">
+          <span class="nav__icon">▥</span><span class="nav__label">数据统计</span>
+        </button>
+
+        <button class="tab nav__item" type="button" data-tab="audit">
+          <span class="nav__icon">☰</span><span class="nav__label">操作审计</span>
         </button>
 
         <button class="tab nav__item" type="button" data-tab="plugin">
@@ -62,7 +74,14 @@
       <div class="content">
         <!-- 基础设置 -->
         <section class="tab-panel card" id="tab-basic">
-          <h2 class="card__title">登录页</h2>
+          <div class="setup-check" id="setupCheck">
+            <div class="setup-check__head">
+              <span class="card__title">配置检查</span>
+              <button class="btn btn--ghost" type="button" id="setupCheckBtn">重新检查</button>
+            </div>
+            <div class="setup-check__list" id="setupCheckList"></div>
+          </div>
+          <h2 class="card__title card__title--sep">登录页</h2>
           <div class="fields">
             <div class="field"><label class="panel__label" for="loginTitle">标题文字</label><input class="panel__field" type="text" id="loginTitle"></div>
             <div class="field"><label class="panel__label" for="loginBtnText">登录按钮文字</label><input class="panel__field" type="text" id="loginBtnText"></div>
@@ -95,6 +114,10 @@
               <label class="check"><input type="checkbox" id="resetEnabled"><span>开启</span></label>
             </div>
             <div class="field"><label class="panel__label" for="resetTTL">审批时限（秒）</label><input class="panel__field" type="number" id="resetTTL" min="30" max="3600"></div>
+            <div class="field field--check">
+              <span class="panel__label">游戏 ID 改名需要管理员审批（30 天冷却始终生效）</span>
+              <label class="check"><input type="checkbox" id="idChangeApproval"><span>开启</span></label>
+            </div>
           </div>
 
           <h2 class="card__title card__title--sep">背景图</h2>
@@ -131,6 +154,29 @@
           <div class="actions">
             <button class="btn btn--primary" type="button" id="adminSaveBtn">保存管理员账号</button>
           </div>
+
+          <h2 class="card__title card__title--sep">两步验证</h2>
+          <p class="panel__label" id="totpStatus">加载中…</p>
+          <div id="totpSetup" hidden>
+            <p class="panel__label">用手机验证器（Authenticator）扫描下方二维码，或手动输入密钥：</p>
+            <div class="totp-qr" id="totpQr"></div>
+            <div class="totp-secret" id="totpSecret"></div>
+            <p class="panel__label totp-uri" id="totpUri"></p>
+            <div class="field"><label class="panel__label" for="totpEnableCode">输入验证器当前的 6 位验证码以启用</label><input class="panel__field" type="text" id="totpEnableCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位验证码"></div>
+            <div class="actions actions--left">
+              <button class="btn btn--primary" type="button" id="totpEnableBtn">确认启用</button>
+              <button class="btn btn--ghost" type="button" id="totpCancelBtn">取消</button>
+            </div>
+          </div>
+          <div id="totpDisableBox" hidden>
+            <div class="field"><label class="panel__label" for="totpDisableCode">输入验证器当前的 6 位验证码以关闭</label><input class="panel__field" type="text" id="totpDisableCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位验证码"></div>
+            <div class="actions actions--left">
+              <button class="btn btn--ghost" type="button" id="totpDisableBtn">关闭两步验证</button>
+            </div>
+          </div>
+          <div class="actions actions--left" id="totpStartBox">
+            <button class="btn btn--primary" type="button" id="totpStartBtn">开启两步验证</button>
+          </div>
         </section>
 
         <!-- 机器人设置 -->
@@ -145,15 +191,19 @@
           <h2 class="card__title card__title--sep">Minecraft 插件</h2>
           <div class="fields">
             <div class="field"><label class="panel__label" for="sapDb">玩家ID库路径</label><input class="panel__field" type="text" id="sapDb" placeholder="...\ServerAuthPlatform\data.db（可留空）"></div>
-            <div class="field"><label class="panel__label" for="sapApiKey">插件 API Key</label><input class="panel__field" type="text" id="sapApiKey" placeholder="与插件配置里的 api-key 一致"></div>
+            <div class="field"><label class="panel__label" for="sapApiKey">插件 API Key</label><input class="panel__field" type="password" id="sapApiKey" placeholder="与插件配置里的 api-key 一致" autocomplete="off"></div>
             <div class="field"><label class="panel__label" for="pluginDirCfg">插件目录</label><input class="panel__field" type="text" id="pluginDirCfg" placeholder="...\plugins\ServerAuthPlatform"></div>
           </div>
+          <div class="actions actions--left">
+            <button class="btn btn--ghost" type="button" id="rotateApiKeyBtn">轮换 API Key</button>
+            <span class="panel__label" id="rotateApiKeyHint">自动生成新 Key 并写入插件 config.yml，旧 Key 24 小时内仍可用（不显示 Key）。</span>
+          </div>
 
-          <h2 class="card__title card__title--sep">群公告</h2>
+          <h2 class="card__title card__title--sep">群消息公告</h2>
           <div class="fields">
             <div class="field">
-              <label class="panel__label" for="announceContent">公告内容（发送到机器人所在的 QQ 群）</label>
-              <textarea class="panel__field announce-editor" id="announceContent" rows="8" maxlength="1000" placeholder="输入要发送的群公告内容"></textarea>
+              <label class="panel__label" for="announceContent">公告内容（以普通群消息发送到机器人所在的 QQ 群）</label>
+              <textarea class="panel__field announce-editor" id="announceContent" rows="8" maxlength="1000" placeholder="输入要发送的群消息公告内容"></textarea>
             </div>
           </div>
           <div class="actions actions--left">
@@ -195,6 +245,18 @@
           </div>
         </section>
 
+        <!-- 改名审批（仅开启审批时显示） -->
+        <section class="tab-panel card" id="tab-idchange" hidden>
+          <h2 class="card__title">改名审批</h2>
+          <div class="fields">
+            <div class="field"><span class="panel__label">状态</span><span class="panel__label" id="idChangeHint">加载中…</span></div>
+          </div>
+          <div id="idChangeList"></div>
+          <div class="actions">
+            <button class="btn btn--ghost" type="button" id="idChangeRefreshBtn">刷新列表</button>
+          </div>
+        </section>
+
         <!-- 登录记录 -->
         <section class="tab-panel card" id="tab-logins" hidden>
           <h2 class="card__title">玩家登录记录</h2>
@@ -204,6 +266,65 @@
           <div id="loginsList"></div>
           <div class="actions">
             <button class="btn btn--ghost" type="button" id="loginsRefreshBtn">刷新列表</button>
+          </div>
+        </section>
+
+        <!-- 数据统计 -->
+        <section class="tab-panel card" id="tab-stats" hidden>
+          <div class="stats-head">
+            <h2 class="card__title">数据统计</h2>
+            <div class="stats-range">
+              <button class="btn btn--ghost stats-range__btn is-active" type="button" data-days="7">近 7 天</button>
+              <button class="btn btn--ghost stats-range__btn" type="button" data-days="30">近 30 天</button>
+            </div>
+          </div>
+          <div class="fields">
+            <div class="field"><span class="panel__label">状态</span><span class="panel__label" id="statsHint">加载中…</span></div>
+          </div>
+          <div class="stats-grid" id="statsCards"></div>
+
+          <h2 class="card__title card__title--sep">每日登录趋势</h2>
+          <div class="stats-legend">
+            <span class="stats-legend__item stats-legend__item--ok">成功</span>
+            <span class="stats-legend__item stats-legend__item--fail">失败</span>
+          </div>
+          <div class="stats-chart" id="statsChart"></div>
+
+          <h2 class="card__title card__title--sep">失败次数最多的 IP</h2>
+          <div id="statsTopIps"></div>
+
+          <h2 class="card__title card__title--sep">活跃玩家（登录成功次数）</h2>
+          <div id="statsTopPlayers"></div>
+
+          <div class="actions">
+            <button class="btn btn--ghost" type="button" id="statsRefreshBtn">刷新数据</button>
+          </div>
+        </section>
+
+        <!-- 操作审计 -->
+        <section class="tab-panel card" id="tab-audit" hidden>
+          <h2 class="card__title">管理员操作审计</h2>
+          <div class="fields">
+            <div class="field">
+              <label class="panel__label" for="auditType">操作类型</label>
+              <select class="panel__field" id="auditType">
+                <option value="">全部</option>
+                <option value="修改配置">修改配置</option>
+                <option value="管理员登录">管理员登录</option>
+                <option value="修改管理员">修改管理员</option>
+                <option value="找回密码">找回密码</option>
+                <option value="解绑">解绑 QQ</option>
+                <option value="公告">发送公告</option>
+                <option value="审批口令">审批口令</option>
+                <option value="解除锁定">解除锁定</option>
+                <option value="插件">保存插件配置</option>
+              </select>
+            </div>
+            <div class="field"><span class="panel__label">状态</span><span class="panel__label" id="auditHint">加载中…</span></div>
+          </div>
+          <div id="auditList"></div>
+          <div class="actions">
+            <button class="btn btn--ghost" type="button" id="auditRefreshBtn">刷新列表</button>
           </div>
         </section>
 
@@ -255,6 +376,7 @@
     </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/qrcode.js"></script>
   <script src="/setting-config.js"></script>
 </body>
 </html>

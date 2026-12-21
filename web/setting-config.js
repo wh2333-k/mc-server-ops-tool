@@ -71,6 +71,7 @@ function applyTheme(hex) {
     bind_code_ttl: document.getElementById('bindTTL'),
     reset_enabled: document.getElementById('resetEnabled'),
     reset_ttl: document.getElementById('resetTTL'),
+    id_change_approval: document.getElementById('idChangeApproval'),
     public_url: document.getElementById('publicUrl'),
     theme_color: document.getElementById('themeColor'),
   };
@@ -82,6 +83,19 @@ function applyTheme(hex) {
   const newPassword = document.getElementById('newPassword');
   const newConfirm = document.getElementById('newConfirm');
   const adminSaveBtn = document.getElementById('adminSaveBtn');
+  const totpStatus = document.getElementById('totpStatus');
+  const totpSetup = document.getElementById('totpSetup');
+  const totpSecret = document.getElementById('totpSecret');
+  const totpUri = document.getElementById('totpUri');
+  const totpQr = document.getElementById('totpQr');
+  const totpEnableCode = document.getElementById('totpEnableCode');
+  const totpEnableBtn = document.getElementById('totpEnableBtn');
+  const totpCancelBtn = document.getElementById('totpCancelBtn');
+  const totpDisableBox = document.getElementById('totpDisableBox');
+  const totpDisableCode = document.getElementById('totpDisableCode');
+  const totpDisableBtn = document.getElementById('totpDisableBtn');
+  const totpStartBox = document.getElementById('totpStartBox');
+  const totpStartBtn = document.getElementById('totpStartBtn');
   const pluginDir = document.getElementById('pluginDir');
   const pluginLoadBtn = document.getElementById('pluginLoadBtn');
   const pluginFile = document.getElementById('pluginFile');
@@ -96,25 +110,46 @@ function applyTheme(hex) {
   const sapApiKey = document.getElementById('sapApiKey');
   const pluginDirCfg = document.getElementById('pluginDirCfg');
   const botSaveBtn = document.getElementById('botSaveBtn');
+  const rotateApiKeyBtn = document.getElementById('rotateApiKeyBtn');
+  const rotateApiKeyHint = document.getElementById('rotateApiKeyHint');
   const bgFile = document.getElementById('bgFile');
   const bgPickBtn = document.getElementById('bgPickBtn');
   const bgFileName = document.getElementById('bgFileName');
   const bgUploadBtn = document.getElementById('bgUploadBtn');
   const bgStatus = document.getElementById('bgStatus');
   const navReset = document.getElementById('navReset');
+  const navIdChange = document.getElementById('navIdChange');
+  const idChangeList = document.getElementById('idChangeList');
+  const idChangeHint = document.getElementById('idChangeHint');
+  const idChangeRefreshBtn = document.getElementById('idChangeRefreshBtn');
   const resetList = document.getElementById('resetList');
   const resetHint = document.getElementById('resetHint');
   const resetRefreshBtn = document.getElementById('resetRefreshBtn');
   const loginsList = document.getElementById('loginsList');
   const loginsHint = document.getElementById('loginsHint');
   const loginsRefreshBtn = document.getElementById('loginsRefreshBtn');
+  const announceContent = document.getElementById('announceContent');
+  const announceSendBtn = document.getElementById('announceSendBtn');
+  const announceHint = document.getElementById('announceHint');
   const reviewKeyInput = document.getElementById('reviewKeyInput');
   const reviewLinkInput = document.getElementById('reviewLinkInput');
   const reviewKeyGenBtn = document.getElementById('reviewKeyGenBtn');
   const reviewKeyClearBtn = document.getElementById('reviewKeyClearBtn');
+  const auditType = document.getElementById('auditType');
+  const auditList = document.getElementById('auditList');
+  const auditHint = document.getElementById('auditHint');
+  const auditRefreshBtn = document.getElementById('auditRefreshBtn');
+  const statsHint = document.getElementById('statsHint');
+  const statsCards = document.getElementById('statsCards');
+  const statsChart = document.getElementById('statsChart');
+  const statsTopIps = document.getElementById('statsTopIps');
+  const statsTopPlayers = document.getElementById('statsTopPlayers');
+  const statsRefreshBtn = document.getElementById('statsRefreshBtn');
+  const statsRangeBtns = Array.from(document.querySelectorAll('.stats-range__btn'));
 
   let toastTimer = 0;
   let currentPlugin = null;
+  let statsDays = 7;
 
   function showToast(message, duration = 2400) {
     toast.textContent = message;
@@ -168,7 +203,7 @@ function applyTheme(hex) {
     document.querySelectorAll('.tab-panel').forEach(function (panel) {
       panel.hidden = panel.id !== 'tab-' + name;
     });
-    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批', logins: '登录记录' };
+    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批', idchange: '改名审批', logins: '登录记录', stats: '数据统计', audit: '操作审计' };
     if (pageTitle) {
       pageTitle.textContent = titles[name] || '网站设置';
     }
@@ -177,6 +212,18 @@ function applyTheme(hex) {
       openLoginsStream();
     } else {
       closeLoginsStream();
+    }
+    if (name === 'stats') {
+      loadStats();
+    }
+    if (name === 'audit') {
+      loadAuditLogs();
+    }
+    if (name === 'bot') {
+      loadAnnounceStatus();
+    }
+    if (name === 'idchange') {
+      loadIdRequests();
     }
   }
 
@@ -221,6 +268,47 @@ function applyTheme(hex) {
     'settings.debug': '调试日志开关',
   };
 
+  let lastConfigData = {};
+
+  async function runSetupCheck() {
+    const box = document.getElementById('setupCheckList');
+    if (!box) return;
+    const c = lastConfigData || {};
+    let st = null;
+    try {
+      const r = await api('/api/setting/status');
+      if (r.ok) st = r.data;
+    } catch (e) {}
+    const items = [
+      { ok: !!(st && st.initialized), label: '管理员账号已设置', tab: 'admin', tip: '在「管理员账户」设置账号和密码' },
+      { ok: !!(c['bot_appid'] && c['bot_secret_set']), label: 'QQ 机器人 AppID / AppSecret 已填写', tab: 'bot', tip: '在「机器人设置」填写开放平台信息' },
+      { ok: !!(c['sap_api_key_set'] && c['plugin_dir']), label: '插件目录 / API Key 已填写', tab: 'bot', tip: '在「机器人设置」→ Minecraft 插件 填写', optional: true },
+      { ok: !!c['bot_superusers'], label: '机器人管理员 openid 已填写', tab: 'bot', tip: '多个用逗号分隔；留空则首个私聊者成为管理员', optional: true },
+      { ok: !!c['public_url'], label: '网站公网地址已填写', tab: 'basic', tip: '用于生成外部审批链接（没用外部审批可不填）', optional: true },
+      { ok: !!(c['qq_group_id'] || c['qq_group_url']), label: 'QQ 群号 / 加群链接已填写', tab: 'basic', tip: '注册页会显示加群信息', optional: true },
+    ];
+    box.innerHTML = '';
+    items.forEach(function (it) {
+      const row = document.createElement('div');
+      row.className = 'setup-check__row' + (it.ok ? ' is-ok' : (it.optional ? ' is-opt' : ' is-miss'));
+      const mark = document.createElement('span');
+      mark.className = 'setup-check__mark';
+      mark.textContent = it.ok ? '✓' : (it.optional ? '·' : '!');
+      const text = document.createElement('span');
+      text.className = 'setup-check__text';
+      text.textContent = it.label + (it.ok ? '' : '（' + it.tip + '）');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn--ghost';
+      btn.textContent = '前往';
+      btn.addEventListener('click', function () { switchTab(it.tab); });
+      row.appendChild(mark);
+      row.appendChild(text);
+      row.appendChild(btn);
+      box.appendChild(row);
+    });
+  }
+
   function fillConfig(cfg) {
     fields.login_title.value = cfg.login_title || '';
     fields.login_btn.value = cfg.login_btn || '';
@@ -232,14 +320,22 @@ function applyTheme(hex) {
     fields.bind_code_ttl.value = cfg.bind_code_ttl || '300';
     fields.reset_enabled.checked = cfg.reset_enabled === '1';
     fields.reset_ttl.value = cfg.reset_ttl || '300';
+    if (fields.id_change_approval) {
+      fields.id_change_approval.checked = cfg.id_change_approval === '1';
+    }
+    if (navIdChange) {
+      navIdChange.hidden = cfg.id_change_approval !== '1';
+    }
     fields.public_url.value = cfg.public_url || '';
     fields.theme_color.value = cfg.theme_color || '#12b886';
     applyTheme(cfg.theme_color || '#12b886');
     botAppid.value = cfg.bot_appid || '';
-    botSecret.value = cfg.bot_secret || '';
+    botSecret.value = '';
+    botSecret.placeholder = cfg.bot_secret_set ? '已配置，留空则不修改' : '请输入 AppSecret';
     botSuperusers.value = cfg.bot_superusers || '';
     sapDb.value = cfg.sap_db || '';
-    sapApiKey.value = cfg.sap_api_key || '';
+    sapApiKey.value = '';
+    sapApiKey.placeholder = cfg.sap_api_key_set ? '已配置，留空则不修改' : '请输入 API Key';
     pluginDirCfg.value = cfg.plugin_dir || '';
   }
 
@@ -255,6 +351,8 @@ function applyTheme(hex) {
       return;
     }
     fillConfig(data.config);
+    lastConfigData = data.config || {};
+    runSetupCheck();
     let defaultDir = '';
     const def = await api('/api/setting/plugin/default');
     if (def.ok && def.data && def.data.dir) {
@@ -265,6 +363,8 @@ function applyTheme(hex) {
     }
     loadPluginDir(defaultDir, true);
     setupResetReview();
+    loadAnnounceStatus();
+    loadTotpStatus();
     checkLockStatus();
     bindUpdateCheck();
     if (!window.__lockPoll) { window.__lockPoll = setInterval(checkLockStatus, 3000); }
@@ -282,6 +382,7 @@ function applyTheme(hex) {
       bind_code_ttl: fields.bind_code_ttl.value.trim(),
       reset_enabled: fields.reset_enabled.checked ? '1' : '0',
       reset_ttl: fields.reset_ttl.value.trim(),
+      id_change_approval: (fields.id_change_approval && fields.id_change_approval.checked) ? '1' : '0',
       public_url: fields.public_url.value.trim(),
       theme_color: fields.theme_color.value,
     };
@@ -296,6 +397,8 @@ function applyTheme(hex) {
       return;
     }
     fillConfig(data.config);
+    lastConfigData = data.config || {};
+    runSetupCheck();
     showToast('设置已保存');
   }
 
@@ -332,7 +435,7 @@ function applyTheme(hex) {
       if (data.file) {
         const img = document.getElementById('bg');
         if (img) {
-          img.src = '/bj-yxy/' + data.file;
+          img.src = '/background/' + data.file;
         }
       }
     } catch (error) {
@@ -523,6 +626,59 @@ function applyTheme(hex) {
     });
   }
 
+  async function loadIdRequests() {
+    const { ok, data } = await api('/api/setting/id-requests');
+    if (!ok) {
+      idChangeHint.textContent = '读取失败';
+      return;
+    }
+    const list = (data && data.requests) || [];
+    if (!list.length) {
+      idChangeHint.textContent = '暂无待审批申请';
+      idChangeList.innerHTML = '';
+      return;
+    }
+    idChangeHint.textContent = '共 ' + list.length + ' 条待审批';
+    idChangeList.innerHTML = '';
+    list.forEach(function (item) {
+      const row = document.createElement('div');
+      row.className = 'field';
+      const label = document.createElement('span');
+      label.className = 'panel__label';
+      label.textContent = item.account + '：' + item.old_name + ' → ' + item.new_name + '（' + item.id + '）' + (item.expired ? ' 已过期' : '');
+      row.appendChild(label);
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      const okBtn = document.createElement('button');
+      okBtn.className = 'btn btn--primary';
+      okBtn.textContent = '通过';
+      okBtn.disabled = !!item.expired;
+      okBtn.addEventListener('click', function () { decideIdChange(item.id, true); });
+      const noBtn = document.createElement('button');
+      noBtn.className = 'btn btn--ghost';
+      noBtn.textContent = '拒绝';
+      noBtn.disabled = !!item.expired;
+      noBtn.addEventListener('click', function () { decideIdChange(item.id, false); });
+      actions.appendChild(okBtn);
+      actions.appendChild(noBtn);
+      row.appendChild(actions);
+      idChangeList.appendChild(row);
+    });
+  }
+
+  async function decideIdChange(id, approve) {
+    const { ok, data } = await api('/api/setting/id-decide', {
+      method: 'POST',
+      body: JSON.stringify({ id: id, approve: approve }),
+    });
+    if (!ok) {
+      showToast((data && data.message) || '操作失败');
+      return;
+    }
+    showToast(approve ? '已通过改名申请' : '已拒绝改名申请');
+    loadIdRequests();
+  }
+
   async function loadSettingLogins() {
     if (!loginsList || !loginsHint) return;
     const { ok, data } = await api('/api/setting/logins');
@@ -560,6 +716,133 @@ function applyTheme(hex) {
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
   }
 
+  async function loadAuditLogs() {
+    if (!auditList || !auditHint) return;
+    const type = auditType ? auditType.value : '';
+    const query = type ? ('?type=' + encodeURIComponent(type)) : '';
+    const { ok, data } = await api('/api/setting/audit' + query);
+    if (!ok) {
+      auditHint.textContent = '读取失败';
+      return;
+    }
+    const list = (data && data.items) || [];
+    if (!list.length) {
+      auditHint.textContent = '暂无操作记录';
+      auditList.innerHTML = '';
+      return;
+    }
+    auditHint.textContent = '最近 ' + list.length + ' 条';
+    auditList.innerHTML = '';
+    list.forEach(function (item) {
+      const row = document.createElement('div');
+      row.className = 'field';
+      const label = document.createElement('span');
+      label.className = 'panel__label';
+      label.textContent = formatLoginTime(item.created_at) + ' · ' + item.action + (item.target ? ' · ' + item.target : '');
+      row.appendChild(label);
+      const sub = document.createElement('span');
+      sub.className = 'panel__label';
+      sub.textContent = (item.actor || '管理员') + ' · IP ' + (item.ip || '未知') + (item.detail ? ' · ' + item.detail : '');
+      row.appendChild(sub);
+      auditList.appendChild(row);
+    });
+  }
+
+  async function loadStats() {
+    if (!statsHint || !statsCards || !statsChart) return;
+    statsHint.textContent = '加载中…';
+    const { ok, data } = await api('/api/setting/stats?days=' + statsDays);
+    if (!ok || !data) {
+      statsHint.textContent = '读取失败';
+      return;
+    }
+    const s = data.summary || {};
+    const cards = [
+      { label: '登录总数', value: s.total || 0 },
+      { label: '登录成功', value: s.success || 0 },
+      { label: '登录失败', value: s.fail || 0 },
+      { label: '失败率', value: (s.fail_rate || 0) + '%' },
+      { label: '活跃玩家', value: s.active_players || 0 },
+      { label: '新增绑定', value: s.new_binds || 0 },
+      { label: '待审批找回', value: s.pending_resets || 0 },
+      { label: 'IP 封禁中', value: s.active_bans || 0 },
+    ];
+    statsCards.innerHTML = '';
+    cards.forEach(function (item) {
+      const card = document.createElement('div');
+      card.className = 'stat-card';
+      const v = document.createElement('div');
+      v.className = 'stat-card__value';
+      v.textContent = String(item.value);
+      const l = document.createElement('div');
+      l.className = 'stat-card__label';
+      l.textContent = item.label;
+      card.appendChild(v);
+      card.appendChild(l);
+      statsCards.appendChild(card);
+    });
+    const daily = data.daily || [];
+    statsHint.textContent = '最近 ' + (data.days || statsDays) + ' 天';
+    statsChart.innerHTML = '';
+    let max = 0;
+    daily.forEach(function (d) {
+      max = Math.max(max, d.success || 0, d.fail || 0);
+    });
+    if (daily.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'stats-chart__bars';
+      daily.forEach(function (d, i) {
+        const col = document.createElement('div');
+        col.className = 'stats-bar-col';
+        const bars = document.createElement('div');
+        bars.className = 'stats-bar-pair';
+        function addBar(value, cls, title) {
+          const bar = document.createElement('div');
+          bar.className = 'stats-bar ' + cls;
+          const pct = max > 0 ? Math.round((value / max) * 100) : 0;
+          bar.style.height = Math.max(pct, value > 0 ? 4 : 0) + '%';
+          bar.title = title;
+          bars.appendChild(bar);
+        }
+        addBar(d.success || 0, 'stats-bar--ok', d.date + ' 成功 ' + (d.success || 0) + ' 次');
+        addBar(d.fail || 0, 'stats-bar--fail', d.date + ' 失败 ' + (d.fail || 0) + ' 次');
+        col.appendChild(bars);
+        const label = document.createElement('div');
+        label.className = 'stats-bar-label';
+        label.textContent = (daily.length > 14 && i % 3 !== 0) ? '' : d.date;
+        col.appendChild(label);
+        wrap.appendChild(col);
+      });
+      statsChart.appendChild(wrap);
+    }
+    function renderList(container, items, format) {
+      if (!container) return;
+      container.innerHTML = '';
+      if (!items.length) {
+        const empty = document.createElement('div');
+        empty.className = 'panel__label';
+        empty.textContent = '暂无数据';
+        container.appendChild(empty);
+        return;
+      }
+      items.forEach(function (item) {
+        const row = document.createElement('div');
+        row.className = 'field';
+        const label = document.createElement('span');
+        label.className = 'panel__label';
+        label.textContent = format(item);
+        row.appendChild(label);
+        container.appendChild(row);
+      });
+    }
+    renderList(statsTopIps, data.top_fail_ips || [], function (item) {
+      return item.ip + ' · 失败 ' + item.count + ' 次';
+    });
+    renderList(statsTopPlayers, data.top_players || [], function (item) {
+      return item.mc_name + ' · 成功 ' + item.count + ' 次';
+    });
+  }
+
   async function decideReset(id, approve) {
     const { ok, data } = await api('/api/setting/reset-decide', {
       method: 'POST',
@@ -592,7 +875,66 @@ function applyTheme(hex) {
       return;
     }
     fillConfig(data.config);
+    lastConfigData = data.config || {};
+    runSetupCheck();
     showToast('机器人设置已保存（重启机器人后生效）');
+  }
+
+  async function doRotateApiKey() {
+    if (!window.confirm('将自动生成新的 API Key 并写入插件 config.yml（旧 Key 24 小时内仍可用）。\n机器人需要重启后才会使用新 Key。确定继续吗？')) {
+      return;
+    }
+    rotateApiKeyBtn.disabled = true;
+    const { ok, data } = await api('/api/setting/rotate-api-key', { method: 'POST' });
+    rotateApiKeyBtn.disabled = false;
+    if (!ok) {
+      showToast((data && data.message) || '轮换失败');
+      return;
+    }
+    showToast((data && data.message) || 'API Key 已轮换');
+    loadConfig();
+  }
+
+  async function loadAnnounceStatus() {
+    const { ok, data } = await api('/api/setting/announce');
+    if (!ok || !data || !announceHint) {
+      return;
+    }
+    const parts = [];
+    if (!data.bot_enabled) {
+      parts.push('未启用 QQ 机器人');
+    } else if (!data.group_ready) {
+      parts.push('机器人尚未在群里捕获群 openid（请先在群里 @机器人 发任意消息）');
+    }
+    if (data.announce && data.announce.id) {
+      parts.push(data.done_id === data.announce.id ? '最近公告已发送' : '最近公告等待发送…');
+    }
+    if (data.announce_error) {
+      parts.push(data.announce_error);
+    }
+    announceHint.textContent = parts.join('；') || '机器人已就绪，可发送公告';
+  }
+
+  async function doAnnounceSend() {
+    const content = (announceContent.value || '').trim();
+    if (!content) {
+      announceContent.focus();
+      showToast('请输入公告内容');
+      return;
+    }
+    announceSendBtn.disabled = true;
+    const { ok, data } = await api('/api/setting/announce', {
+      method: 'POST',
+      body: JSON.stringify({ content: content }),
+    });
+    announceSendBtn.disabled = false;
+    if (!ok) {
+      showToast((data && data.message) || '发送失败');
+      loadAnnounceStatus();
+      return;
+    }
+    showToast((data && data.message) || '已提交，机器人将发送到群');
+    loadAnnounceStatus();
   }
 
   async function doAdminSave() {
@@ -637,6 +979,110 @@ function applyTheme(hex) {
     newPassword.value = '';
     newConfirm.value = '';
     showToast('管理员账号已更新');
+  }
+
+  async function loadTotpStatus() {
+    if (!totpStatus) return;
+    const { ok, data } = await api('/api/setting/status');
+    if (!ok) {
+      totpStatus.textContent = '无法读取两步验证状态';
+      return;
+    }
+    if (data.totp_enabled) {
+      totpStatus.textContent = '已开启：登录时除了密码，还需要输入手机验证器的 6 位验证码。';
+      totpStartBox.hidden = true;
+      totpSetup.hidden = true;
+      totpDisableBox.hidden = false;
+    } else {
+      totpStatus.textContent = '未开启（默认关闭）。开启后登录需要手机验证器动态码。';
+      totpStartBox.hidden = false;
+      totpSetup.hidden = true;
+      totpDisableBox.hidden = true;
+    }
+  }
+
+  function renderTotpQr(uri) {
+    if (!totpQr) return;
+    totpQr.innerHTML = '';
+    if (!uri) return;
+    if (typeof window.qrcode !== 'function') {
+      totpQr.textContent = '二维码库未加载，请手动输入密钥';
+      return;
+    }
+    try {
+      const qr = window.qrcode(0, 'M');
+      qr.addData(uri);
+      qr.make();
+      totpQr.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+      const svg = totpQr.querySelector('svg');
+      if (svg) svg.setAttribute('aria-label', '两步验证二维码');
+    } catch (e) {
+      totpQr.textContent = '二维码生成失败，请手动输入密钥';
+    }
+  }
+
+  async function startTotp() {
+    const { ok, data } = await api('/api/setting/totp/begin', { method: 'POST' });
+    if (!ok) {
+      showToast((data && data.message) || '生成密钥失败');
+      return;
+    }
+    totpSecret.textContent = data.secret || '';
+    totpUri.textContent = data.uri || '';
+    renderTotpQr(data.uri || '');
+    totpEnableCode.value = '';
+    totpSetup.hidden = false;
+    totpStartBox.hidden = true;
+    totpDisableBox.hidden = true;
+    totpEnableCode.focus();
+  }
+
+  async function enableTotp() {
+    const code = (totpEnableCode.value || '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      totpEnableCode.focus();
+      showToast('请输入 6 位验证码');
+      return;
+    }
+    totpEnableBtn.disabled = true;
+    const { ok, data } = await api('/api/setting/totp/enable', {
+      method: 'POST',
+      body: JSON.stringify({ code: code }),
+    });
+    totpEnableBtn.disabled = false;
+    if (!ok) {
+      showToast((data && data.message) || '验证码错误');
+      return;
+    }
+    showToast('两步验证已开启');
+    totpSetup.hidden = true;
+    renderTotpQr('');
+    totpSecret.textContent = '';
+    totpUri.textContent = '';
+    totpEnableCode.value = '';
+    loadTotpStatus();
+  }
+
+  async function disableTotp() {
+    const code = (totpDisableCode.value || '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      totpDisableCode.focus();
+      showToast('请输入 6 位验证码');
+      return;
+    }
+    totpDisableBtn.disabled = true;
+    const { ok, data } = await api('/api/setting/totp/disable', {
+      method: 'POST',
+      body: JSON.stringify({ code: code }),
+    });
+    totpDisableBtn.disabled = false;
+    if (!ok) {
+      showToast((data && data.message) || '关闭失败');
+      return;
+    }
+    showToast('两步验证已关闭');
+    totpDisableCode.value = '';
+    loadTotpStatus();
   }
 
   async function enterTestMode() {
@@ -898,14 +1344,64 @@ function applyTheme(hex) {
     });
   });
 
+  const setupCheckBtn = document.getElementById('setupCheckBtn');
+  if (setupCheckBtn) {
+    setupCheckBtn.addEventListener('click', runSetupCheck);
+  }
   adminSaveBtn.addEventListener('click', doAdminSave);
+  if (totpStartBtn) {
+    totpStartBtn.addEventListener('click', startTotp);
+  }
+  if (totpCancelBtn) {
+    totpCancelBtn.addEventListener('click', function () {
+      totpSetup.hidden = true;
+      totpStartBox.hidden = false;
+      renderTotpQr('');
+      totpSecret.textContent = '';
+      totpUri.textContent = '';
+      totpEnableCode.value = '';
+    });
+  }
+  if (totpEnableBtn) {
+    totpEnableBtn.addEventListener('click', enableTotp);
+  }
+  if (totpDisableBtn) {
+    totpDisableBtn.addEventListener('click', disableTotp);
+  }
   botSaveBtn.addEventListener('click', doBotSave);
+  if (rotateApiKeyBtn) {
+    rotateApiKeyBtn.addEventListener('click', doRotateApiKey);
+  }
+  if (announceSendBtn) {
+    announceSendBtn.addEventListener('click', doAnnounceSend);
+  }
   bgUploadBtn.addEventListener('click', doUploadBackground);
   if (resetRefreshBtn) {
     resetRefreshBtn.addEventListener('click', loadResetRequests);
   }
+  if (idChangeRefreshBtn) {
+    idChangeRefreshBtn.addEventListener('click', loadIdRequests);
+  }
   if (loginsRefreshBtn) {
     loginsRefreshBtn.addEventListener('click', loadSettingLogins);
+  }
+  if (auditRefreshBtn) {
+    auditRefreshBtn.addEventListener('click', loadAuditLogs);
+  }
+  if (statsRefreshBtn) {
+    statsRefreshBtn.addEventListener('click', loadStats);
+  }
+  statsRangeBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      statsDays = parseInt(btn.dataset.days, 10) === 30 ? 30 : 7;
+      statsRangeBtns.forEach(function (b) {
+        b.classList.toggle('is-active', b === btn);
+      });
+      loadStats();
+    });
+  });
+  if (auditType) {
+    auditType.addEventListener('change', loadAuditLogs);
   }
   if (reviewKeyGenBtn) {
     reviewKeyGenBtn.addEventListener('click', function () { changeReviewKey('generate'); });
