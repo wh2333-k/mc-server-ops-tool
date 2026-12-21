@@ -1869,6 +1869,16 @@ def query_mc_status(use_cache=True):
     return result
 
 
+_TOKEN_PARAM_RE = re.compile(r"(?i)([?&](?:token|key|api_key|secret|password)=)[^&\s\"']+")
+_AUTH_STATUS_PATH_RE = re.compile(r"(^\S+ /auth/status/)[^?\s]+")
+
+
+def _redact_log_text(text: str) -> str:
+    """隐藏日志里 URL 携带的令牌/口令，避免明文进入控制台与启动器日志。"""
+    text = _AUTH_STATUS_PATH_RE.sub(r"\1***", text)
+    return _TOKEN_PARAM_RE.sub(r"\1***", text)
+
+
 class SiteHandler(SimpleHTTPRequestHandler):
 
     def end_headers(self):
@@ -3688,7 +3698,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def log_message(self, fmt, *args):
-        sys.stdout.write(f"[http] {self.address_string()} - {fmt % args}\n")
+        msg = _redact_log_text(fmt % args)
+        sys.stdout.write(f"[http] {self.address_string()} - {msg}\n")
         sys.stdout.flush()
 
 
