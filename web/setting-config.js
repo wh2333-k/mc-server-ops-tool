@@ -435,7 +435,7 @@ function applyTheme(hex) {
       if (data.file) {
         const img = document.getElementById('bg');
         if (img) {
-          img.src = '/bj-yxy/' + data.file;
+          img.src = '/background/' + data.file;
         }
       }
     } catch (error) {

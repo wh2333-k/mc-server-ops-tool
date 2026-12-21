@@ -69,7 +69,7 @@ function applyTheme(hex) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  // 从 bj-yxy 目录随机选一张背景
+  // 从 background 目录随机选一张背景
   async function loadRandomBackground() {
     try {
       const resp = await fetch('/api/backgrounds', { cache: 'no-store' });

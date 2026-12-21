@@ -71,22 +71,29 @@ def _migrate_legacy_data(data_dir: Path) -> None:
         move(CODE_ROOT / "web" / "certs" / name, data_dir / "certs" / name)
     # 站点个性化默认配置
     move(CODE_ROOT / "web" / "site_defaults.py", data_dir / "site_defaults.py")
-    # 背景图目录
-    old_bg = CODE_ROOT / "web" / "bj-yxy"
-    if old_bg.is_dir():
-        for src in sorted(old_bg.rglob("*")):
-            if src.is_file():
-                move(src, data_dir / "bj-yxy" / src.relative_to(old_bg))
+    # 背景图目录（统一到 data/background；兼容旧的 web/bj-yxy 与 data/bj-yxy）
+    bg_target = data_dir / "background"
+    for src_dir in (data_dir / "bj-yxy", CODE_ROOT / "web" / "bj-yxy"):
+        if not src_dir.is_dir():
+            continue
         try:
-            for sub in sorted(
-                (p for p in old_bg.rglob("*") if p.is_dir()),
-                key=lambda p: len(p.parts),
-                reverse=True,
-            ):
-                sub.rmdir()
-            old_bg.rmdir()
-        except OSError:
-            pass
+            if not bg_target.exists():
+                bg_target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(src_dir), str(bg_target))
+                print(f"[data] 已迁移: {src_dir} -> {bg_target}", flush=True)
+            else:
+                for src in sorted(src_dir.rglob("*")):
+                    if src.is_file():
+                        move(src, bg_target / src.relative_to(src_dir))
+                for sub in sorted(
+                    (p for p in src_dir.rglob("*") if p.is_dir()),
+                    key=lambda p: len(p.parts),
+                    reverse=True,
+                ):
+                    sub.rmdir()
+                src_dir.rmdir()
+        except OSError as exc:
+            print(f"[data] 迁移失败: {src_dir} ({exc})", flush=True)
     # 启动器配置（旧位置在部署根或代码根）
     for base in dict.fromkeys((data_dir.parent, CODE_ROOT)):
         move(base / "launcher.json", data_dir / "launcher.json")
@@ -133,16 +140,16 @@ STATIC_EXTS = {
     ".woff", ".woff2", ".ttf",
 }
 
-BG_DIR = DATA_DIR / "bj-yxy"
+BG_DIR = DATA_DIR / "background"
 BG_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 
 
 def list_backgrounds():
-    """返回 bj-yxy 目录下的背景图 URL 列表。"""
+    """返回 background 目录下的背景图 URL 列表。"""
     if not BG_DIR.is_dir():
         return []
     return [
-        "/bj-yxy/" + path.name
+        "/background/" + path.name
         for path in sorted(BG_DIR.iterdir())
         if path.is_file() and path.suffix.lower() in BG_EXTS
     ]
@@ -1915,7 +1922,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         if self._ip_ban_response():
             return
-        if parsed.path.startswith("/bj-yxy/"):
+        if parsed.path.startswith("/background/"):
             self.handle_background(parsed.path)
             return
         if parsed.path == "/setting-config.html" and not self.is_local_request():
@@ -2119,8 +2126,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return None
 
     def handle_background(self, path):
-        """从 data/bj-yxy 提供背景图静态文件。"""
-        name = unquote(path[len("/bj-yxy/"):])
+        """从 data/background 提供背景图静态文件。"""
+        name = unquote(path[len("/background/"):])
         if (
             not name
             or name in (".", "..")
