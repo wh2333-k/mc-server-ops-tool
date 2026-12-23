@@ -213,6 +213,14 @@ function applyTheme(hex) {
         }),
       });
       const data = await resp.json().catch(() => null);
+      if (resp.status === 404 && data && data.code === 'unregistered') {
+        showToast((data && data.message) || '该账号还未注册，正在前往注册页…', 2000);
+        setTimeout(() => {
+          const goToken = readToken() || (sessionStorage.getItem('testMode') ? sessionStorage.getItem('testToken') : '');
+          window.location.href = 'bind.html' + (goToken ? '?token=' + encodeURIComponent(goToken) : '') + (isTest ? '&test=1' : '');
+        }, 900);
+        return;
+      }
       if (!resp.ok) {
         loginBtn.disabled = false;
         showToast((data && data.message) || '登录失败');

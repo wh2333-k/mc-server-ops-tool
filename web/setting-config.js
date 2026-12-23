@@ -72,6 +72,7 @@ function applyTheme(hex) {
     reset_enabled: document.getElementById('resetEnabled'),
     reset_ttl: document.getElementById('resetTTL'),
     id_change_approval: document.getElementById('idChangeApproval'),
+    tutorial_mode: document.getElementById('tutorialMode'),
     public_url: document.getElementById('publicUrl'),
     theme_color: document.getElementById('themeColor'),
   };
@@ -309,6 +310,32 @@ function applyTheme(hex) {
     });
   }
 
+  function tutorialSeenKey(base) {
+    let test = false;
+    try {
+      test = new URLSearchParams(window.location.search).get('test') === '1' || sessionStorage.getItem('testMode') === '1';
+    } catch (e) {}
+    return base + (test ? '_test' : '');
+  }
+
+  function applyTutorialMode(cfg) {
+    const box = document.getElementById('setupCheck');
+    if (!box) return;
+    const enabled = !cfg || cfg.tutorial_mode !== '0';
+    if (!enabled) {
+      box.hidden = true;
+      return;
+    }
+    let seen = false;
+    try {
+      seen = localStorage.getItem('tutorial_seen_config') === '1';
+    } catch (e) {}
+    box.hidden = seen;
+    if (!seen) {
+      try { localStorage.setItem('tutorial_seen_config', '1'); } catch (e) {}
+    }
+  }
+
   function fillConfig(cfg) {
     fields.login_title.value = cfg.login_title || '';
     fields.login_btn.value = cfg.login_btn || '';
@@ -322,6 +349,9 @@ function applyTheme(hex) {
     fields.reset_ttl.value = cfg.reset_ttl || '300';
     if (fields.id_change_approval) {
       fields.id_change_approval.checked = cfg.id_change_approval === '1';
+    }
+    if (fields.tutorial_mode) {
+      fields.tutorial_mode.checked = cfg.tutorial_mode !== '0';
     }
     if (navIdChange) {
       navIdChange.hidden = cfg.id_change_approval !== '1';
@@ -337,6 +367,7 @@ function applyTheme(hex) {
     sapApiKey.value = '';
     sapApiKey.placeholder = cfg.sap_api_key_set ? '已配置，留空则不修改' : '请输入 API Key';
     pluginDirCfg.value = cfg.plugin_dir || '';
+    applyTutorialMode(cfg);
   }
 
   async function loadConfig() {
@@ -371,6 +402,7 @@ function applyTheme(hex) {
   }
 
   async function doSave() {
+    const prevTutorial = !(lastConfigData && lastConfigData.tutorial_mode === '0');
     const config = {
       login_title: fields.login_title.value.trim(),
       login_btn: fields.login_btn.value.trim(),
@@ -383,6 +415,7 @@ function applyTheme(hex) {
       reset_enabled: fields.reset_enabled.checked ? '1' : '0',
       reset_ttl: fields.reset_ttl.value.trim(),
       id_change_approval: (fields.id_change_approval && fields.id_change_approval.checked) ? '1' : '0',
+      tutorial_mode: (fields.tutorial_mode && fields.tutorial_mode.checked) ? '1' : '0',
       public_url: fields.public_url.value.trim(),
       theme_color: fields.theme_color.value,
     };
@@ -395,6 +428,12 @@ function applyTheme(hex) {
     if (!ok) {
       showToast((data && data.message) || '保存失败');
       return;
+    }
+    if (config.tutorial_mode === '1' && !prevTutorial) {
+      try {
+        ['tutorial_seen_config', 'tutorial_seen_bind', 'tutorial_seen_bind_test', 'tutorial_seen_account', 'tutorial_seen_account_test']
+          .forEach(function (key) { localStorage.removeItem(key); });
+      } catch (e) {}
     }
     fillConfig(data.config);
     lastConfigData = data.config || {};
