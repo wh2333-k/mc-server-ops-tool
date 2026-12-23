@@ -394,6 +394,7 @@ SITE_CONFIG_DEFAULTS = {
     "reset_enabled": "1",
     "reset_ttl": "300",
     "id_change_approval": "0",
+    "tutorial_mode": "1",
     "public_url": "",
     "theme_color": "#12b886",
     # 机器人 / 插件相关（全部由配置页维护）
@@ -3361,7 +3362,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 if not (30 <= number <= 3600):
                     return self.send_json(400, {"success": False, "message": f"{key} 需在 30-3600 秒之间"})
                 value = str(number)
-            if key in ("reset_enabled", "id_change_approval"):
+            if key in ("reset_enabled", "id_change_approval", "tutorial_mode"):
                 value = "1" if value in ("1", "true", "on", "yes") else "0"
             cleaned[key] = value
         old = get_site_config()
@@ -3658,6 +3659,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
             "qq_group_id": config["qq_group_id"],
             "qq_group_url": config["qq_group_url"],
             "reset_enabled": config["reset_enabled"],
+            "tutorial_mode": config.get("tutorial_mode", "1"),
             "theme_color": config.get("theme_color", "#12b886"),
             "bot_enabled": BOT_ENABLED,
         }
@@ -3734,7 +3736,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
         stored = lookup_password_hash(bound)
         if not stored:
             log_player_login(bound, self.client_address[0] if self.client_address else "", False, "game")
-            return self.send_json(404, {"success": False, "message": "该账号还没设置密码，请先点「绑定」设置"})
+            return self.send_json(404, {"success": False, "code": "unregistered", "message": "该账号还没设置密码，请先点「绑定」设置"})
         if verify_password(password, stored):
             confirm_auth_token(token, bound)
             _ip_clear_failures(self.client_address[0] if self.client_address else "")

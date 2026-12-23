@@ -22,11 +22,39 @@ function applyTheme(hex) {
   st.setProperty('--theme-border-soft', borderSoft);
 }
 (function () {
+  function tutorialSeenKey(base) {
+    var test = false;
+    try {
+      test = new URLSearchParams(window.location.search).get('test') === '1' || sessionStorage.getItem('testMode') === '1';
+    } catch (e) {}
+    return base + (test ? '_test' : '');
+  }
+  function applyTutorialForBind(cfg) {
+    var steps = document.getElementById('bindSteps');
+    var hint = document.querySelector('.bind-hint');
+    if (!steps && !hint) return;
+    var enabled = !cfg || cfg.tutorial_mode !== '0';
+    var show = false;
+    if (enabled) {
+      var key = tutorialSeenKey('tutorial_seen_bind');
+      try {
+        if (localStorage.getItem(key) !== '1') {
+          show = true;
+          localStorage.setItem(key, '1');
+        }
+      } catch (e) {
+        show = true;
+      }
+    }
+    if (steps) steps.hidden = !show;
+    if (hint) hint.hidden = !show;
+  }
   try {
     var __t = (new URLSearchParams(window.location.search).get('token') || '').trim();
     fetch('/api/config' + (__t ? '?token=' + encodeURIComponent(__t) : ''), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
       var c = d && d.config;
       if (c && c.theme_color) applyTheme(c.theme_color);
+      applyTutorialForBind(c);
     }).catch(function () {});
   } catch (e) {}
   function bind() {

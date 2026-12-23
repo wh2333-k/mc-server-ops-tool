@@ -22,11 +22,37 @@ function applyTheme(hex) {
   st.setProperty('--theme-border-soft', borderSoft);
 }
 (function () {
+  function tutorialSeenKey(base) {
+    var test = false;
+    try {
+      test = new URLSearchParams(window.location.search).get('test') === '1' || sessionStorage.getItem('testMode') === '1';
+    } catch (e) {}
+    return base + (test ? '_test' : '');
+  }
+  function applyTutorialForAccount(cfg) {
+    var hint = document.getElementById('loginHint');
+    if (!hint) return;
+    var enabled = !cfg || cfg.tutorial_mode !== '0';
+    var show = false;
+    if (enabled) {
+      var key = tutorialSeenKey('tutorial_seen_account');
+      try {
+        if (localStorage.getItem(key) !== '1') {
+          show = true;
+          localStorage.setItem(key, '1');
+        }
+      } catch (e) {
+        show = true;
+      }
+    }
+    hint.style.display = show ? '' : 'none';
+  }
   try {
     var __t = (new URLSearchParams(window.location.search).get('token') || sessionStorage.getItem('accountToken') || '').trim();
     fetch('/api/config' + (__t ? '?token=' + encodeURIComponent(__t) : ''), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
       var c = d && d.config;
       if (c && c.theme_color) applyTheme(c.theme_color);
+      applyTutorialForAccount(c);
     }).catch(function () {});
   } catch (e) {}
 })();
