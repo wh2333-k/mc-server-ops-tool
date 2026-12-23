@@ -326,13 +326,14 @@ function applyTheme(hex) {
       box.hidden = true;
       return;
     }
+    const seenKey = tutorialSeenKey('tutorial_seen_config');
     let seen = false;
     try {
-      seen = localStorage.getItem('tutorial_seen_config') === '1';
+      seen = localStorage.getItem(seenKey) === '1';
     } catch (e) {}
     box.hidden = seen;
     if (!seen) {
-      try { localStorage.setItem('tutorial_seen_config', '1'); } catch (e) {}
+      try { localStorage.setItem(seenKey, '1'); } catch (e) {}
     }
   }
 
@@ -431,7 +432,7 @@ function applyTheme(hex) {
     }
     if (config.tutorial_mode === '1' && !prevTutorial) {
       try {
-        ['tutorial_seen_config', 'tutorial_seen_bind', 'tutorial_seen_bind_test', 'tutorial_seen_account', 'tutorial_seen_account_test']
+        ['tutorial_seen_config', 'tutorial_seen_config_test', 'tutorial_seen_bind', 'tutorial_seen_bind_test', 'tutorial_seen_account', 'tutorial_seen_account_test']
           .forEach(function (key) { localStorage.removeItem(key); });
       } catch (e) {}
     }
