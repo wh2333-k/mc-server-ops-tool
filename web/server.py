@@ -107,6 +107,8 @@ PORT = int(os.environ.get("SITE_PORT", "8080"))
 APP_VERSION = "V1.03"
 GITHUB_REPO = "wh2333-k/mc-server-ops-tool"
 _update_cache = {"ts": 0.0, "data": None}
+LAUNCHER_IPC = os.environ.get("LAUNCHER_IPC", "").rstrip("/")
+LAUNCHER_TOKEN = os.environ.get("LAUNCHER_TOKEN", "")
 
 
 def _ver_tuple(text):
@@ -2097,6 +2099,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/setting/login":
             self.handle_setting_login()
             return
+        if parsed.path == "/api/setting/update-apply":
+            self.handle_update_apply()
+            return
         if parsed.path == "/api/setting/config":
             self.handle_setting_config_save()
             return
@@ -2903,7 +2908,52 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 return self.send_json(502, {"success": False, "message": "检查更新失败，请检查网络后重试"})
             _update_cache["ts"] = time.time()
             _update_cache["data"] = data
-        return self.send_json(200, {"success": True, **data})
+        return self.send_json(
+            200,
+            {"success": True, "launcher_available": bool(LAUNCHER_IPC and LAUNCHER_TOKEN), **data},
+        )
+
+    # ── 启动器更新通知 ────────────────────────────────────────────
+    def handle_update_apply(self):
+        if not self._admin_guard():
+            return
+        if not (LAUNCHER_IPC and LAUNCHER_TOKEN):
+            return self.send_json(
+                400,
+                {"success": False, "message": "当前不是由启动器启动的，请直接打开启动器更新。"},
+            )
+        data = _update_cache.get("data")
+        if data is None or time.time() - _update_cache.get("ts", 0.0) > 60:
+            data = fetch_latest_release()
+            _update_cache["ts"] = time.time()
+            if data.get("has_update"):
+                _update_cache["data"] = data
+        if not data or not data.get("has_update"):
+            return self.send_json(400, {"success": False, "message": "当前已是最新版本。"})
+        tag = data.get("latest") or ""
+        req = urllib.request.Request(
+            f"{LAUNCHER_IPC}/update",
+            data=json.dumps({"tag": tag}).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "X-Launcher-Token": LAUNCHER_TOKEN,
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=3) as resp:
+                resp.read()
+        except Exception as exc:
+            print(f"[update] 通知启动器失败：{exc}")
+            return self.send_json(
+                502,
+                {"success": False, "message": "无法连接启动器，请确认启动器仍在运行。"},
+            )
+        print(f"[update] 已通知启动器更新到 {tag}")
+        return self.send_json(
+            200,
+            {"success": True, "message": "已通知启动器，请在启动器窗口确认更新。"},
+        )
 
     def handle_setting_status(self):
         if not self._setting_guard():
