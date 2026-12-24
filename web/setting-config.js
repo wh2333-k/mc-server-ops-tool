@@ -567,8 +567,34 @@ function applyTheme(hex) {
       document.getElementById('updateVersion').textContent = '当前 ' + (d.current || '') + ' → 最新 ' + d.latest;
       document.getElementById('updateBody').textContent = d.body || '（该版本未填写更新日志）';
       window.__updateUrl = d.url || '';
+      const applyBtnEl = document.getElementById('updateApplyBtn');
+      if (applyBtnEl) applyBtnEl.hidden = !d.launcher_available;
       if (modal) modal.hidden = false;
     });
+
+    const applyBtn = document.getElementById('updateApplyBtn');
+    if (applyBtn) {
+      applyBtn.addEventListener('click', async function () {
+        if (!window.confirm('警告：更新会停止正在运行的网站与机器人，然后覆盖程序文件并自动重启启动器。\n\n保留 data/、本地配置与插件配置；旧文件备份到 update_backup/（最多保留最近 3 份）。\n\n确定继续更新吗？')) {
+          return;
+        }
+        applyBtn.disabled = true;
+        applyBtn.textContent = '正在通知启动器…';
+        try {
+          const r = await api('/api/setting/update-apply', { method: 'POST', body: {} });
+          if (r.ok && r.data && r.data.success) {
+            showToast(r.data.message || '已通知启动器，更新即将开始');
+          } else {
+            showToast((r.data && r.data.message) || '通知启动器失败');
+          }
+        } catch (e) {
+          showToast('通知启动器失败');
+        } finally {
+          applyBtn.disabled = false;
+          applyBtn.textContent = '交给启动器更新';
+        }
+      });
+    }
 
     const openBtn = document.getElementById('updateOpenBtn');
     if (openBtn) {
