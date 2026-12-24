@@ -470,18 +470,83 @@ body {
     flex-direction: column;
     height: auto;
     min-height: 100vh;
+    padding: 12px;
+    gap: 12px;
   }
 
   .sidebar {
     flex: 0 0 auto;
+    width: 100%;
+    padding: 14px;
+    gap: 8px;
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
+    border-radius: 18px;
+  }
+
+  .brand {
+    flex: 1 1 100%;
+    padding: 0 4px 4px;
+  }
+
+  .nav {
+    flex: 1 1 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    margin-top: 0;
+  }
+
+  .nav__item {
+    width: auto;
+    height: 36px;
+    padding: 0 10px;
+    gap: 6px;
+    font-size: 13px;
+    border-radius: 10px;
+  }
+
+  .nav__item.is-active::before {
+    display: none;
+  }
+
+  .nav__icon {
+    width: auto;
+    font-size: 14px;
   }
 
   .sidebar__footer {
-    margin-left: auto;
-    padding-top: 0;
+    margin-left: 0;
+    width: 100%;
+    padding-top: 4px;
+    display: flex;
+    gap: 8px;
+  }
+
+  .sidebar__footer .logout {
+    flex: 1 1 0;
+  }
+
+  .main {
+    flex: 0 0 auto;
+    width: 100%;
+    border-radius: 18px;
+    overflow: visible;
+  }
+
+  .topbar {
+    padding: 14px 16px 8px;
+  }
+
+  .content {
+    padding: 8px 16px 18px;
+    overflow-y: visible;
+  }
+
+  .card {
+    padding: 18px 16px;
+    border-radius: 16px;
   }
 
   .field {
