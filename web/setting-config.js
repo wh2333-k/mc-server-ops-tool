@@ -73,6 +73,7 @@ function applyTheme(hex) {
     reset_ttl: document.getElementById('resetTTL'),
     id_change_approval: document.getElementById('idChangeApproval'),
     tutorial_mode: document.getElementById('tutorialMode'),
+    auto_update_time: document.getElementById('autoUpdateTime'),
     public_url: document.getElementById('publicUrl'),
     theme_color: document.getElementById('themeColor'),
   };
@@ -354,6 +355,9 @@ function applyTheme(hex) {
     if (fields.tutorial_mode) {
       fields.tutorial_mode.checked = cfg.tutorial_mode !== '0';
     }
+    if (fields.auto_update_time) {
+      fields.auto_update_time.value = cfg.auto_update_time || '';
+    }
     if (navIdChange) {
       navIdChange.hidden = cfg.id_change_approval !== '1';
     }
@@ -404,6 +408,11 @@ function applyTheme(hex) {
 
   async function doSave() {
     const prevTutorial = !(lastConfigData && lastConfigData.tutorial_mode === '0');
+    const autoUpdateTime = (fields.auto_update_time ? fields.auto_update_time.value : '').trim();
+    if (autoUpdateTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(autoUpdateTime)) {
+      showToast('自动更新时间需为 24 小时制 HH:MM，留空表示关闭');
+      return;
+    }
     const config = {
       login_title: fields.login_title.value.trim(),
       login_btn: fields.login_btn.value.trim(),
@@ -417,6 +426,7 @@ function applyTheme(hex) {
       reset_ttl: fields.reset_ttl.value.trim(),
       id_change_approval: (fields.id_change_approval && fields.id_change_approval.checked) ? '1' : '0',
       tutorial_mode: (fields.tutorial_mode && fields.tutorial_mode.checked) ? '1' : '0',
+      auto_update_time: autoUpdateTime,
       public_url: fields.public_url.value.trim(),
       theme_color: fields.theme_color.value,
     };
