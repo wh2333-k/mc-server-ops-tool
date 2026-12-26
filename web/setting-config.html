@@ -128,6 +128,15 @@
             </div>
           </div>
 
+          <h2 class="card__title card__title--sep">更新设置</h2>
+          <div class="fields">
+            <div class="field">
+              <label class="panel__label" for="autoUpdateTime">每日自动更新时间（24 小时制 HH:MM，留空关闭）</label>
+              <input class="panel__field" type="time" id="autoUpdateTime">
+            </div>
+          </div>
+          <p class="panel__label">到达该时间且发现新版本时，将由启动器自动更新并重启（需通过启动器运行网站与机器人）。修复高危漏洞的版本在发布满 24 小时后会自动强制更新，不受此时间限制；详见 README。</p>
+
           <h2 class="card__title card__title--sep">背景图</h2>
           <div class="fields">
             <div class="field">
@@ -388,5 +397,6 @@
   <script src="/qrcode.js"></script>
   <script src="/setting-config.js"></script>
   <script src="/autorefresh.js"></script>
+  <script src="/user-notice.js"></script>
 </body>
 </html>

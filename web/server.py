@@ -11,6 +11,7 @@
   BOT_DB         QQ 机器人的数据库，默认 <SITE_DATA_DIR>/mc_bot.db
 """
 import base64
+import calendar
 import hashlib
 import hmac
 import importlib.util
@@ -137,6 +138,36 @@ def _ver_tuple(text):
     return tuple(int(n) for n in nums[:3]) if nums else (0,)
 
 
+# Release 说明中单独一行 `SEVERITY: HIGH` 表示该版本修复了高危漏洞，
+# 发布满 24 小时后会自动强制更新（不依赖关键词，避免正文提到“高危漏洞”时误判）。
+_HIGH_RISK_BODY_RE = re.compile(r"(?im)^\s*(?:\*\*)?SEVERITY\s*[:：]\s*(?:\*\*)?\s*HIGH\b")
+
+
+def _parse_release_payload(payload):
+    tag = str(payload.get("tag_name") or payload.get("name") or "").strip()
+    body = str(payload.get("body") or "").strip()
+    url = str(payload.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases")
+    published = 0
+    raw_published = str(payload.get("published_at") or "").strip()
+    if raw_published:
+        try:
+            published = int(calendar.timegm(time.strptime(raw_published, "%Y-%m-%dT%H:%M:%SZ")))
+        except (ValueError, OSError):
+            published = 0
+    high_risk = bool(_HIGH_RISK_BODY_RE.search(body))
+    force_at = published + 86400 if high_risk and published else 0
+    return {
+        "current": APP_VERSION,
+        "latest": tag,
+        "body": body,
+        "url": url,
+        "published_at": published,
+        "high_risk": high_risk,
+        "force_at": force_at,
+        "has_update": bool(tag) and _ver_tuple(tag) > _ver_tuple(APP_VERSION),
+    }
+
+
 def fetch_latest_release():
     req = urllib.request.Request(
         f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
@@ -144,16 +175,43 @@ def fetch_latest_release():
     )
     with urllib.request.urlopen(req, timeout=6) as resp:
         payload = json.loads(resp.read().decode("utf-8", "replace"))
-    tag = str(payload.get("tag_name") or payload.get("name") or "").strip()
-    body = str(payload.get("body") or "").strip()
-    url = str(payload.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases")
+    return _parse_release_payload(payload)
+
+
+def _public_update_info() -> dict:
+    data = _update_cache.get("data") or {}
+    try:
+        config = get_site_config()
+        auto_time = str(config.get("auto_update_time", "") or "")
+    except Exception:
+        auto_time = ""
+    has_update = bool(data.get("has_update"))
     return {
+        "has_update": has_update,
         "current": APP_VERSION,
-        "latest": tag,
-        "body": body,
-        "url": url,
-        "has_update": bool(tag) and _ver_tuple(tag) > _ver_tuple(APP_VERSION),
+        "latest": str(data.get("latest") or "") if has_update else "",
+        "published_at": int(data.get("published_at") or 0),
+        "high_risk": bool(data.get("high_risk")) and has_update,
+        "force_at": int(data.get("force_at") or 0),
+        "auto_update_time": auto_time,
+        "launcher_available": bool(LAUNCHER_IPC and LAUNCHER_TOKEN),
     }
+
+
+def _update_monitor_loop() -> None:
+    """后台定时拉取最新 Release，供玩家页更新提示与高危强制更新倒计时使用。"""
+    while True:
+        try:
+            data = fetch_latest_release()
+            _update_cache["ts"] = time.time()
+            _update_cache["data"] = data
+        except Exception:
+            pass
+        time.sleep(300)
+
+
+def _start_update_monitor() -> None:
+    threading.Thread(target=_update_monitor_loop, daemon=True).start()
 
 
 # 仅允许这些静态资源被公开访问（源码、脚本、数据库等一律拒绝）
@@ -418,6 +476,7 @@ SITE_CONFIG_DEFAULTS = {
     "reset_ttl": "300",
     "id_change_approval": "0",
     "tutorial_mode": "1",
+    "auto_update_time": "04:00",
     "public_url": "",
     "theme_color": "#12b886",
     # 机器人 / 插件相关（全部由配置页维护）
@@ -1976,6 +2035,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 "version": APP_VERSION,
                 "build": _web_build_fingerprint(),
                 "started_at": SERVER_STARTED_AT,
+                "update": _public_update_info(),
             })
             return
         if parsed.path.startswith("/background/"):
@@ -3446,6 +3506,11 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 value = str(number)
             if key in ("reset_enabled", "id_change_approval", "tutorial_mode"):
                 value = "1" if value in ("1", "true", "on", "yes") else "0"
+            if key == "auto_update_time" and value and not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
+                return self.send_json(
+                    400,
+                    {"success": False, "message": "自动更新时间需为 24 小时制 HH:MM（例如 04:00），留空表示关闭"},
+                )
             cleaned[key] = value
         old = get_site_config()
         save_site_config(cleaned)
@@ -3976,6 +4041,7 @@ def main():
     ensure_tables()
     _start_ip_ban_worker()
     _start_mc_unlogged_guard()
+    _start_update_monitor()
     apply_runtime_config()
     server = ThreadingHTTPServer((HOST, PORT), SiteHandler)
     start_https()
