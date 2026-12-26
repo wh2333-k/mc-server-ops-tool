@@ -584,6 +584,7 @@ function applyTheme(hex) {
           const r = await api('/api/setting/update-apply', { method: 'POST', body: {} });
           if (r.ok && r.data && r.data.success) {
             showToast(r.data.message || '已通知启动器，更新即将开始');
+            setTimeout(function () { try { window.close(); } catch (e) {} }, 400);
           } else {
             showToast((r.data && r.data.message) || '通知启动器失败');
           }

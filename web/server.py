@@ -2924,7 +2924,10 @@ class SiteHandler(SimpleHTTPRequestHandler):
             )
         data = _update_cache.get("data")
         if data is None or time.time() - _update_cache.get("ts", 0.0) > 60:
-            data = fetch_latest_release()
+            try:
+                data = fetch_latest_release()
+            except Exception:
+                return self.send_json(502, {"success": False, "message": "检查更新失败，请检查网络后重试"})
             _update_cache["ts"] = time.time()
             if data.get("has_update"):
                 _update_cache["data"] = data
