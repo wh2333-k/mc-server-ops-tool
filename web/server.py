@@ -109,6 +109,27 @@ GITHUB_REPO = "wh2333-k/mc-server-ops-tool"
 _update_cache = {"ts": 0.0, "data": None}
 LAUNCHER_IPC = os.environ.get("LAUNCHER_IPC", "").rstrip("/")
 LAUNCHER_TOKEN = os.environ.get("LAUNCHER_TOKEN", "")
+SERVER_STARTED_AT = int(time.time())
+
+
+def _web_build_fingerprint() -> str:
+    """网页文件与版本的实时指纹，用于更新完成后通知浏览器自动刷新。"""
+    web_dir = Path(__file__).resolve().parent
+    parts = []
+    try:
+        for p in sorted(web_dir.iterdir()):
+            if not p.is_file() or p.suffix.lower() not in (".html", ".js", ".css", ".py"):
+                continue
+            if p.name == "site_defaults.py":
+                continue
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            parts.append(f"{p.name}:{st.st_size}:{st.st_mtime_ns}")
+    except OSError:
+        return ""
+    return hashlib.md5("|".join(parts).encode("utf-8", "replace")).hexdigest()
 
 
 def _ver_tuple(text):
@@ -1948,6 +1969,14 @@ class SiteHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         if self._ip_ban_response():
+            return
+        if parsed.path == "/api/version":
+            self.send_json(200, {
+                "success": True,
+                "version": APP_VERSION,
+                "build": _web_build_fingerprint(),
+                "started_at": SERVER_STARTED_AT,
+            })
             return
         if parsed.path.startswith("/background/"):
             self.handle_background(parsed.path)
