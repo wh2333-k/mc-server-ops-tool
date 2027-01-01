@@ -178,6 +178,25 @@ def fetch_latest_release():
     return _parse_release_payload(payload)
 
 
+def _update_reserve_info(latest: str = "") -> dict:
+    """读取普通更新的预约记录（site.update_reserve = {"tag": ..., "at": ...}）。"""
+    try:
+        row = _query_one(BOT_DB, "SELECT value FROM config WHERE key = 'site.update_reserve'")
+        data = json.loads(row[0]) if row and row[0] else {}
+    except Exception:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    tag = str(data.get("tag") or "")
+    try:
+        at = int(data.get("at") or 0)
+    except Exception:
+        at = 0
+    if latest and tag != latest:
+        return {"tag": "", "at": 0}
+    return {"tag": tag, "at": at if at > 0 else 0}
+
+
 def _public_update_info() -> dict:
     data = _update_cache.get("data") or {}
     try:
@@ -186,14 +205,18 @@ def _public_update_info() -> dict:
     except Exception:
         auto_time = ""
     has_update = bool(data.get("has_update"))
+    latest = str(data.get("latest") or "") if has_update else ""
+    reserve = _update_reserve_info(latest) if has_update else {"tag": "", "at": 0}
     return {
         "has_update": has_update,
         "current": APP_VERSION,
-        "latest": str(data.get("latest") or "") if has_update else "",
+        "latest": latest,
         "published_at": int(data.get("published_at") or 0),
         "high_risk": bool(data.get("high_risk")) and has_update,
         "force_at": int(data.get("force_at") or 0),
         "auto_update_time": auto_time,
+        "reserve_at": reserve["at"],
+        "reserve_tag": reserve["tag"],
         "launcher_available": bool(LAUNCHER_IPC and LAUNCHER_TOKEN),
     }
 
@@ -283,7 +306,7 @@ def _query_one(db_path, sql, args=()):
         return None
 
 
-def _execute(db_path, sql, args) -> bool:
+def _execute(db_path, sql, args=()) -> bool:
     path = Path(db_path)
     if not path.is_file():
         print(f"[db] 数据库不存在: {path}", flush=True)
@@ -476,7 +499,11 @@ SITE_CONFIG_DEFAULTS = {
     "reset_ttl": "300",
     "id_change_approval": "0",
     "tutorial_mode": "1",
+    "maintenance_mode": "0",
+    "maintenance_message": "服务器维护中，请稍后再试",
+    "site_announce": "",
     "auto_update_time": "04:00",
+    "update_backup_keep": "3",
     "public_url": "",
     "theme_color": "#12b886",
     # 机器人 / 插件相关（全部由配置页维护）
@@ -2025,6 +2052,25 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return False
         return bool(haddr.is_private or haddr.is_loopback or haddr.is_link_local or haddr.is_unspecified)
 
+    def _maintenance_info(self):
+        try:
+            cfg = get_site_config()
+            return {
+                "site_announce": cfg.get("site_announce", "") or "",
+                "maintenance_mode": "1" if cfg.get("maintenance_mode", "0") == "1" else "0",
+                "maintenance_message": cfg.get("maintenance_message", "") or "服务器维护中，请稍后再试",
+            }
+        except Exception:
+            return {"site_announce": "", "maintenance_mode": "0", "maintenance_message": ""}
+
+    def _maintenance_blocked_message(self):
+        if self.is_local_request():
+            return None
+        info = self._maintenance_info()
+        if info.get("maintenance_mode") == "1":
+            return info.get("maintenance_message") or "服务器维护中，请稍后再试"
+        return None
+
     def do_GET(self):
         parsed = urlparse(self.path)
         if self._ip_ban_response():
@@ -2036,6 +2082,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 "build": _web_build_fingerprint(),
                 "started_at": SERVER_STARTED_AT,
                 "update": _public_update_info(),
+                "site": self._maintenance_info(),
             })
             return
         if parsed.path.startswith("/background/"):
@@ -2179,6 +2226,13 @@ class SiteHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         if self._ip_ban_response():
             return
+        if parsed.path in ("/api/login", "/api/bind", "/api/bind-code",
+                           "/api/reset/request", "/api/reset/confirm",
+                           "/api/account/login", "/api/account/unbind",
+                           "/api/account/id/request"):
+            blocked = self._maintenance_blocked_message()
+            if blocked:
+                return self.send_json(503, {"success": False, "code": "maintenance", "message": blocked})
         if parsed.path == "/auth/request":
             self.handle_auth_request()
             return
@@ -2190,6 +2244,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/setting/update-apply":
             self.handle_update_apply()
+            return
+        if parsed.path == "/api/setting/update-reserve":
+            self.handle_setting_update_reserve()
             return
         if parsed.path == "/api/setting/config":
             self.handle_setting_config_save()
@@ -2352,6 +2409,33 @@ class SiteHandler(SimpleHTTPRequestHandler):
     def _account_actor(self, token):
         return lookup_account_session(token)
 
+    def _player_login_success(self, bound, token):
+        ip = self.client_address[0] if self.client_address else ""
+        prev = _query_one(
+            BOT_DB,
+            "SELECT ip, source, created_at FROM login_logs "
+            "WHERE mc_name = ? COLLATE NOCASE AND result = 1 "
+            "ORDER BY created_at DESC, id DESC LIMIT 1",
+            (bound,),
+        )
+        prev_login = None
+        if prev:
+            prev_login = {
+                "ip": str(prev[0] or ""),
+                "source": str(prev[1] or ""),
+                "created_at": int(prev[2] or 0),
+            }
+        new_ip = bool(prev_login and prev_login.get("ip") and prev_login["ip"] != ip)
+        confirm_auth_token(token, bound)
+        _ip_clear_failures(ip)
+        log_player_login(bound, ip, True, "game")
+        print(f"[auth] 登录成功，已确认令牌 {token[:8]}... 玩家: {bound}", flush=True)
+        return {
+            "success": True,
+            "prev_login": prev_login,
+            "new_ip": new_ip,
+        }
+
     def handle_account_login(self):
         body = self.read_json()
         if not isinstance(body, dict):
@@ -2433,12 +2517,27 @@ class SiteHandler(SimpleHTTPRequestHandler):
             {"id": pending[0], "new_name": pending[1], "created_at": int(pending[2])}
             if pending else None
         )
+        first_login_row = _query_one(
+            BOT_DB,
+            "SELECT MIN(created_at) FROM login_logs WHERE mc_name = ? COLLATE NOCASE AND result = 1",
+            (username,),
+        )
+        first_login_at = int(first_login_row[0]) if first_login_row and first_login_row[0] else 0
+        bound_row = _query_one(
+            BOT_DB,
+            "SELECT created_at FROM binds WHERE mc_name = ? COLLATE NOCASE",
+            (username,),
+        )
+        bound_at = int(bound_row[0]) if bound_row and bound_row[0] else 0
         return self.send_json(200, {
             "success": True,
             "username": username,
             "qq_bound": bound,
             "qq_openid_masked": masked,
             "former_names": former_names,
+            "first_login_at": first_login_at,
+            "bound_at": bound_at,
+            "last_name_change_at": last_change,
             "id_change_cooldown_remaining": cooldown_remaining,
             "pending_id_change": pending_id_change,
             "id_change_approval": id_change_approval_enabled(),
@@ -2997,9 +3096,16 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 return self.send_json(502, {"success": False, "message": "检查更新失败，请检查网络后重试"})
             _update_cache["ts"] = time.time()
             _update_cache["data"] = data
+        info = _public_update_info()
         return self.send_json(
             200,
-            {"success": True, "launcher_available": bool(LAUNCHER_IPC and LAUNCHER_TOKEN), **data},
+            {
+                "success": True,
+                "launcher_available": bool(LAUNCHER_IPC and LAUNCHER_TOKEN),
+                "auto_update_time": info.get("auto_update_time", ""),
+                "reserve_at": info.get("reserve_at", 0),
+                **data,
+            },
         )
 
     # ── 启动器更新通知 ────────────────────────────────────────────
@@ -3045,6 +3151,66 @@ class SiteHandler(SimpleHTTPRequestHandler):
         return self.send_json(
             200,
             {"success": True, "message": "已通知启动器，请在启动器窗口确认更新。"},
+        )
+
+    def handle_setting_update_reserve(self):
+        """预约普通更新：写入 site.update_reserve，启动器到预约时间点才更新。"""
+        if not self._admin_guard():
+            return
+        data = _update_cache.get("data")
+        if data is None or time.time() - _update_cache.get("ts", 0.0) > 60:
+            try:
+                data = fetch_latest_release()
+            except Exception:
+                return self.send_json(502, {"success": False, "message": "检查更新失败，请检查网络后重试"})
+            _update_cache["ts"] = time.time()
+            _update_cache["data"] = data
+        if not data or not data.get("has_update"):
+            return self.send_json(400, {"success": False, "message": "当前已是最新版本。"})
+        if data.get("high_risk"):
+            return self.send_json(
+                400,
+                {"success": False, "message": "高危漏洞修复版本会自动强制更新，无需预约。"},
+            )
+        try:
+            slot = str(get_site_config().get("auto_update_time", "") or "").strip()
+        except Exception:
+            slot = ""
+        m = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)", slot)
+        if not m:
+            return self.send_json(
+                400,
+                {"success": False, "message": "请先在「更新设置」填写预约更新时间（24 小时制 HH:MM）"},
+            )
+        now_lt = time.localtime()
+        target = time.mktime((
+            now_lt.tm_year, now_lt.tm_mon, now_lt.tm_mday,
+            int(m.group(1)), int(m.group(2)), 0, 0, 0, -1,
+        ))
+        if target <= time.time():
+            target += 86400
+        at = int(target)
+        tag = str(data.get("latest") or "")
+        _execute(
+            BOT_DB,
+            "INSERT OR REPLACE INTO config(key, value) VALUES(?, ?)",
+            ("site.update_reserve", json.dumps({"tag": tag, "at": at})),
+        )
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
+        log_admin_audit(
+            "预约更新",
+            tag,
+            f"预约更新时间：{when}",
+            ip=self.client_address[0] if self.client_address else "",
+        )
+        return self.send_json(
+            200,
+            {
+                "success": True,
+                "message": f"已预约在 {when} 更新到 {tag}",
+                "tag": tag,
+                "reserve_at": at,
+            },
         )
 
     def handle_setting_status(self):
@@ -3234,6 +3400,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if not isinstance(body, dict):
             return self.send_json(400, {"success": False, "message": "请求格式错误"})
         content = str(body.get("content") or "").strip()
+        show_on_site = bool(body.get("show_on_site"))
         if not content:
             return self.send_json(400, {"success": False, "message": "公告内容不能为空"})
         if len(content) > 1000:
@@ -3253,8 +3420,12 @@ class SiteHandler(SimpleHTTPRequestHandler):
             BOT_DB,
             "INSERT OR REPLACE INTO config(key, value) VALUES('announce_error', '')",
         )
+        if show_on_site:
+            save_site_config({"site_announce": content})
+            apply_runtime_config()
         log_admin_audit(
-            "发送群消息公告", job["id"], f"长度 {len(content)} 字，目标群 {str(group[0])[:12]}…",
+            "发送群消息公告", job["id"],
+            f"长度 {len(content)} 字，目标群 {str(group[0])[:12]}…" + ("；同步站内公告" if show_on_site else ""),
             ip=self.client_address[0] if self.client_address else "",
         )
         return self.send_json(200, {
@@ -3492,7 +3663,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
             # 密钥类字段留空表示“保持原值”，避免配置页回显为空时误清空
             if key in ("sap_api_key", "bot_secret") and not value:
                 continue
-            if len(value) > 300:
+            limit = 1000 if key == "site_announce" else (200 if key == "maintenance_message" else 300)
+            if len(value) > limit:
                 return self.send_json(400, {"success": False, "message": f"{key} 内容过长"})
             if key == "theme_color" and value not in ("#12b886", "#3b82f6", "#8b5cf6", "#ec4899", "#f97316", "#ef4444"):
                 return self.send_json(400, {"success": False, "message": "不支持的配色"})
@@ -3504,13 +3676,19 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 if not (30 <= number <= 3600):
                     return self.send_json(400, {"success": False, "message": f"{key} 需在 30-3600 秒之间"})
                 value = str(number)
-            if key in ("reset_enabled", "id_change_approval", "tutorial_mode"):
+            if key in ("reset_enabled", "id_change_approval", "tutorial_mode", "maintenance_mode"):
                 value = "1" if value in ("1", "true", "on", "yes") else "0"
             if key == "auto_update_time" and value and not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
                 return self.send_json(
                     400,
                     {"success": False, "message": "自动更新时间需为 24 小时制 HH:MM（例如 04:00），留空表示关闭"},
                 )
+            if key == "update_backup_keep":
+                if not value:
+                    value = "3"
+                if not re.fullmatch(r"\d+", value) or not (0 <= int(value) <= 10):
+                    return self.send_json(400, {"success": False, "message": "更新备份保留份数需为 0-10 的整数"})
+                value = str(int(value))
             cleaned[key] = value
         old = get_site_config()
         save_site_config(cleaned)
@@ -3807,6 +3985,10 @@ class SiteHandler(SimpleHTTPRequestHandler):
             "qq_group_url": config["qq_group_url"],
             "reset_enabled": config["reset_enabled"],
             "tutorial_mode": config.get("tutorial_mode", "1"),
+            "section_title": config.get("section_title", ""),
+            "site_announce": config.get("site_announce", "") or "",
+            "maintenance_mode": "1" if config.get("maintenance_mode", "0") == "1" else "0",
+            "maintenance_message": config.get("maintenance_message", "") or "服务器维护中，请稍后再试",
             "theme_color": config.get("theme_color", "#12b886"),
             "bot_enabled": BOT_ENABLED,
         }
@@ -3885,11 +4067,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
             log_player_login(bound, self.client_address[0] if self.client_address else "", False, "game")
             return self.send_json(404, {"success": False, "code": "unregistered", "message": "该账号还没设置密码，请先点「绑定」设置"})
         if verify_password(password, stored):
-            confirm_auth_token(token, bound)
-            _ip_clear_failures(self.client_address[0] if self.client_address else "")
-            log_player_login(bound, self.client_address[0] if self.client_address else "", True, "game")
-            print(f"[auth] 登录成功，已确认令牌 {token[:8]}... 玩家: {bound}", flush=True)
-            return self.send_json(200, {"success": True})
+            return self.send_json(200, self._player_login_success(bound, token))
         self._record_ip_fail()
         log_player_login(bound, self.client_address[0] if self.client_address else "", False, "game")
         return self.send_json(401, {"success": False, "message": "账号或密码错误"})

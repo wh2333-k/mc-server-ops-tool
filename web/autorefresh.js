@@ -1,9 +1,10 @@
-// 更新完成后自动提示并刷新页面（所有页面通用）。
+// 更新完成后自动提示并刷新页面（所有页面通用）；玩家页附加站内公告、维护遮罩与反馈入口。
 (function () {
   var CHECK_MS = 4000;
   var RELOAD_DELAY_MS = 3000;
   var baseline = null;
   var reloading = false;
+  var FEEDBACK_BASE = "https://github.com/wh2333-k/mc-server-ops-tool/issues/new?template=bug_report.yml&version=";
 
   function signature(d) {
     return String(d.version || "") + "|" + String(d.build || "") + "|" + String(d.started_at || "");
@@ -34,6 +35,7 @@
     if (isAdminPage() || !info || !info.has_update) {
       var old = document.getElementById("__update_banner");
       if (old) old.style.display = "none";
+      layoutAnnounceBanner();
       return;
     }
     var el = document.getElementById("__update_banner");
@@ -67,8 +69,11 @@
       el.style.background = "#b91c1c";
     } else {
       text = "发现新版本 " + latest;
-      if (info.auto_update_time) {
-        text += "，每日 " + info.auto_update_time + " 自动更新";
+      var reserveAt = parseInt(info.reserve_at || 0, 10) || 0;
+      if (reserveAt && reserveAt * 1000 > Date.now()) {
+        text += "，已预约 " + new Date(reserveAt * 1000).toLocaleString() + " 更新";
+      } else if (info.launcher_available && info.auto_update_time) {
+        text += "，需管理员点击「预约更新」后，于 " + info.auto_update_time + " 更新";
       }
       if (!info.launcher_available) {
         text += "（请管理员手动更新）";
@@ -77,6 +82,110 @@
     }
     el.textContent = text;
     el.style.display = "block";
+    layoutAnnounceBanner();
+  }
+
+  function layoutAnnounceBanner() {
+    var announce = document.getElementById("__announce_banner");
+    if (!announce || announce.style.display === "none") return;
+    var update = document.getElementById("__update_banner");
+    var top = 0;
+    if (update && update.style.display !== "none") {
+      top = update.offsetHeight || 0;
+    }
+    announce.style.top = top + "px";
+  }
+
+  function hideEl(id) {
+    var old = document.getElementById(id);
+    if (old) old.parentNode.removeChild(old);
+  }
+
+  function showSiteAnnounce(text) {
+    if (!text || !String(text).trim() || isAdminPage()) {
+      hideEl("__announce_banner");
+      return;
+    }
+    var el = document.getElementById("__announce_banner");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "__announce_banner";
+      el.style.cssText =
+        "position:fixed;left:0;right:0;top:0;z-index:2147483645;padding:10px 16px;" +
+        "font-size:14px;line-height:1.6;text-align:center;color:#1f2937;" +
+        "background:rgba(255,251,235,.97);border-bottom:1px solid rgba(180,83,9,.35);" +
+        "box-shadow:0 2px 10px rgba(0,0,0,.12);white-space:pre-wrap;";
+      document.body.appendChild(el);
+    }
+    el.textContent = "📢 公告\n" + String(text);
+    el.style.display = "block";
+    layoutAnnounceBanner();
+  }
+
+  function showMaintenance(info) {
+    var on = !!(info && info.maintenance_mode === "1");
+    if (!on || isAdminPage()) {
+      hideEl("__maintenance_mask");
+      return;
+    }
+    var mask = document.getElementById("__maintenance_mask");
+    if (!mask) {
+      mask = document.createElement("div");
+      mask.id = "__maintenance_mask";
+      mask.style.cssText =
+        "position:fixed;inset:0;z-index:2147483644;display:flex;align-items:center;" +
+        "justify-content:center;padding:20px;background:rgba(15,23,42,.9);" +
+        "font-family:system-ui,-apple-system,'Microsoft YaHei',sans-serif;";
+      var card = document.createElement("div");
+      card.style.cssText =
+        "max-width:420px;width:100%;padding:28px 24px;border-radius:16px;background:#fff;" +
+        "box-shadow:0 18px 48px rgba(0,0,0,.35);text-align:center;";
+      var icon = document.createElement("div");
+      icon.textContent = "🚧";
+      icon.style.cssText = "font-size:40px;line-height:1;margin-bottom:12px;";
+      var title = document.createElement("div");
+      title.textContent = "服务器维护中";
+      title.style.cssText = "font-size:20px;font-weight:700;color:#111827;margin-bottom:10px;";
+      var body = document.createElement("div");
+      body.id = "__maintenance_message";
+      body.style.cssText = "font-size:14px;line-height:1.7;color:#4b5563;white-space:pre-wrap;margin-bottom:14px;";
+      var hint = document.createElement("div");
+      hint.textContent = "页面会在维护结束后自动恢复，无需刷新。";
+      hint.style.cssText = "font-size:12px;color:#9ca3af;";
+      card.appendChild(icon);
+      card.appendChild(title);
+      card.appendChild(body);
+      card.appendChild(hint);
+      mask.appendChild(card);
+      document.body.appendChild(mask);
+    }
+    var msg = document.getElementById("__maintenance_message");
+    if (msg) {
+      msg.textContent = String(info.maintenance_message || "服务器维护中，请稍后再试");
+    }
+  }
+
+  function showFooter(version) {
+    if (isAdminPage() || !version) {
+      hideEl("__feedback_link");
+      return;
+    }
+    var el = document.getElementById("__feedback_link");
+    if (!el) {
+      el = document.createElement("a");
+      el.id = "__feedback_link";
+      el.target = "_blank";
+      el.rel = "noopener";
+      el.style.cssText =
+        "position:fixed;right:14px;bottom:8px;z-index:2147483640;" +
+        "padding:4px 10px;border-radius:8px;background:rgba(17,24,39,.65);" +
+        "color:#fff;font-size:12px;line-height:1.5;text-decoration:none;" +
+        "font-family:system-ui,-apple-system,'Microsoft YaHei',sans-serif;" +
+        "box-shadow:0 2px 8px rgba(0,0,0,.2);";
+      document.body.appendChild(el);
+    }
+    el.textContent = "v" + String(version) + " · 问题反馈";
+    el.href = FEEDBACK_BASE + encodeURIComponent(String(version));
   }
 
   function check() {
@@ -86,6 +195,9 @@
       .then(function (d) {
         if (!d || !d.success) return;
         showUpdateBanner(d.update);
+        showSiteAnnounce(d.site && d.site.site_announce);
+        showMaintenance(d.site);
+        showFooter(d.version);
         var sig = signature(d);
         if (baseline === null) {
           baseline = sig;
