@@ -226,7 +226,7 @@ def token_get(token: str):
 def token_set_status(token: str, status: str) -> bool:
     with closing(_connect()) as conn, conn:
         cur = conn.execute(
-            "UPDATE tokens SET status=? WHERE token=?", (status, token)
+            "UPDATE tokens SET status=? WHERE token=? AND status='pending'", (status, token)
         )
     return cur.rowcount > 0
 
@@ -377,10 +377,14 @@ def bind_code_delete(code: str) -> None:
         conn.execute("DELETE FROM bind_codes WHERE code=?", (code,))
 
 
-def bind_code_mark_used(code: str) -> None:
-    """标记验证码已使用（网页轮询据此提示绑定成功）。"""
+def bind_code_mark_used(code: str) -> bool:
+    """标记验证码已使用（网页轮询据此提示绑定成功）。仅未使用时才能成功。"""
     with closing(_connect()) as conn, conn:
-        conn.execute("UPDATE bind_codes SET used_at=? WHERE code=?", (_now(), code))
+        cur = conn.execute(
+            "UPDATE bind_codes SET used_at=? WHERE code=? AND used_at IS NULL",
+            (_now(), code),
+        )
+    return cur.rowcount > 0
 
 
 def bind_code_purge() -> int:

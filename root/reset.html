@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>找回密码 - 服务器官网</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/" style="text-decoration:none;">
+      <span class="brand-logo">⛏</span>
+      <span>服务器官网</span>
+    </a>
+    <div class="site-nav">
+      <a href="/#intro">服务器介绍</a>
+      <a href="/#server">服务器信息</a>
+      <a href="/#news">公告</a>
+    </div>
+    <div class="account-area">
+      <a href="/" style="font-size:14px;">返回登录页</a>
+    </div>
+  </header>
+
+  <main class="reset-wrap">
+    <div class="reset-card">
+      <h2 style="margin:0 0 6px;">找回密码</h2>
+      <p class="muted" style="color:var(--muted);font-size:13px;margin:0 0 16px;">
+        通过游戏 ID 申请重置密码，需要绑定该账号的 QQ 成员或管理员审批。
+      </p>
+
+      <section class="step active" id="step1">
+        <div class="field">
+          <label for="resetUsername">游戏 ID</label>
+          <input id="resetUsername" type="text" maxlength="32" placeholder="输入你的游戏 ID" autocomplete="username">
+        </div>
+        <p class="form-error" id="resetError1"></p>
+        <button class="primary" id="resetRequestBtn" style="width:100%;">申请重置密码</button>
+      </section>
+
+      <section class="step" id="step2">
+        <div class="hint-box">
+          已为账号 <strong id="resetAccount"></strong> 提交申请，请在 5 分钟内完成审批。审批通过后，本页面会自动进入下一步。
+        </div>
+        <div style="font-size:13px;color:var(--muted);text-align:center;">审批码</div>
+        <div class="big-code" id="resetCode">--------</div>
+        <div class="hint-box">
+          请使用<b>绑定该账号的 QQ</b> 私聊机器人发送（或让管理员在配置页中通过该申请）：<br>
+          <code id="resetCmd">/重置通过 审批码</code>
+          <button type="button" class="link-btn" id="copyCodeBtn" style="margin-left:6px;">复制命令</button>
+        </div>
+        <div class="status-line" id="resetStatus">等待审批中…</div>
+        <div class="status-line muted" id="resetCountdown" style="color:var(--muted);"></div>
+        <button type="button" id="resetRestartBtn" style="width:100%;margin-top:8px;">重新申请 / 返回上一步</button>
+      </section>
+
+      <section class="step" id="step3">
+        <div class="hint-box">审批已通过，请设置新的登录密码（6-64 位）。</div>
+        <div class="field">
+          <label for="newPassword">新密码</label>
+          <input id="newPassword" type="password" maxlength="64" placeholder="输入新密码" autocomplete="new-password">
+        </div>
+        <div class="field">
+          <label for="newPassword2">确认新密码</label>
+          <input id="newPassword2" type="password" maxlength="64" placeholder="再次输入新密码" autocomplete="new-password">
+        </div>
+        <p class="form-error" id="resetError3"></p>
+        <button class="primary" id="resetConfirmBtn" style="width:100%;">确认修改密码</button>
+      </section>
+
+      <section class="step" id="step4">
+        <div class="hint-box" style="color:var(--text);font-size:14px;">
+          ✅ 密码已重置成功。
+        </div>
+        <a href="/" style="display:block;text-align:center;padding:10px 16px;border:1px solid var(--theme-border);border-radius:10px;">返回官网首页</a>
+      </section>
+    </div>
+  </main>
+
+  <div class="toast" id="toast"></div>
+  <script src="/reset.js"></script>
+  <script src="/page-edit-runtime.js" data-page="reset"></script>
+</body>
+</html>

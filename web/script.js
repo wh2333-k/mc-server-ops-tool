@@ -79,7 +79,8 @@ function applyTheme(hex) {
       const list = (data && data.images) || [];
       if (list.length) {
         bg.src = list[Math.floor(Math.random() * list.length)];
-        document.getElementById('credit').hidden = false;
+        var creditEl = document.getElementById('credit');
+        if (creditEl) creditEl.hidden = false;
       }
     } catch (error) {
       // 加载失败就保持默认底色
@@ -137,19 +138,60 @@ function applyTheme(hex) {
     return window.closed;
   }
 
-  async function finishLogin() {
+  function formatLocalTime(ts) {
+    const d = new Date(Number(ts) * 1000);
+    if (isNaN(d.getTime())) return '';
+    const p = (n) => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' +
+      p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+
+  function renderLoginSecurity(data) {
+    const stage = document.querySelector('.stage') || document.body;
+    const old = document.getElementById('loginSecurity');
+    if (old) old.parentNode.removeChild(old);
+    const box = document.createElement('div');
+    box.id = 'loginSecurity';
+    box.style.cssText =
+      'position:fixed;left:50%;bottom:72px;transform:translateX(-50%);width:min(420px,calc(100% - 32px));' +
+      'box-sizing:border-box;padding:12px 14px;border-radius:12px;font-size:13px;line-height:1.7;' +
+      'text-align:left;background:#fff;border:1px solid #c8e6dc;color:#1f2937;z-index:2147483000;' +
+      'box-shadow:0 10px 30px rgba(0,0,0,.25);';
+    const prev = data && data.prev_login;
+    const line1 = document.createElement('div');
+    if (prev) {
+      line1.textContent = '上次登录：' + (formatLocalTime(prev.created_at) || '未知时间') + ' · ' +
+        (prev.source === 'game' ? '游戏登录' : '账号页登录') + ' · IP ' + (prev.ip || '未知');
+    } else {
+      line1.textContent = '这是该账号的首次成功登录。';
+    }
+    box.appendChild(line1);
+    if (data && data.new_ip) {
+      const warn = document.createElement('div');
+      warn.style.cssText =
+        'margin-top:8px;padding:8px 10px;border-radius:8px;background:#fef2f2;' +
+        'border:1px solid #fecaca;color:#b91c1c;font-weight:600;';
+      warn.textContent = '⚠ 本次登录 IP 与上次不同（新 IP 登录）。如不是你本人，请立即修改密码并检查 QQ 绑定。';
+      box.appendChild(warn);
+    }
+    stage.appendChild(box);
+  }
+
+  async function finishLogin(data) {
     // 登录成功：锁定界面（按钮全部禁用、对话框变灰）
     const panel = document.querySelector('.panel');
     if (panel) {
       panel.classList.add('is-locked');
     }
+    renderLoginSecurity(data || {});
     document.querySelectorAll('button, input, select, textarea, a').forEach((el) => {
       el.disabled = true;
       el.setAttribute('aria-disabled', 'true');
       el.style.pointerEvents = 'none';
     });
-    showToast('登录成功，5 秒后自动关闭…', 5200);
-    await delay(5000);
+    const stayMs = data && data.new_ip ? 9000 : 5000;
+    showToast('登录成功，' + Math.round(stayMs / 1000) + ' 秒后自动关闭…', stayMs + 200);
+    await delay(stayMs);
 
     // 先直接尝试关闭；能关掉就直接结束，不需要空白页
     if (tryCloseWindow()) {
@@ -226,7 +268,7 @@ function applyTheme(hex) {
         showToast((data && data.message) || '登录失败');
         return;
       }
-      finishLogin();
+      finishLogin(data || {});
     } catch (error) {
       loginBtn.disabled = false;
       showToast('无法连接服务器');
@@ -309,9 +351,31 @@ function applyTheme(hex) {
     }
   }
 
+  // 同浏览器 24 小时自动登录：官网登录过（服务端 Cookie）则无需再次输入密码
+  async function tryAutoLogin() {
+    const token =
+      readToken() ||
+      (sessionStorage.getItem('testMode') ? sessionStorage.getItem('testToken') : '');
+    if (!token || isTest) return;
+    try {
+      const resp = await fetch('/api/auto-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      const data = await resp.json().catch(() => null);
+      if (resp.ok && data && data.success) {
+        finishLogin(data);
+      }
+    } catch (e) {}
+  }
+
   loadRandomBackground();
   applyConfig();
   loadPlayerId();
+  tryAutoLogin();
   loadMcStatus();
   setInterval(loadMcStatus, 30000);
 })();

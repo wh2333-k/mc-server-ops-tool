@@ -15,7 +15,7 @@ body:
     attributes:
       label: 工具版本
       description: 配置页或启动器标题显示的版本号
-      placeholder: "V1.03"
+      placeholder: "VX.XX"
     validations:
       required: true
 

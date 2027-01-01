@@ -1,0 +1,160 @@
+{
+  "schema": 1,
+  "version": "V1.04",
+  "generated_at": "2027-01-01T06:32:48Z",
+  "algorithm": "sha256",
+  "files": {
+    "bot/bot.py": {
+      "sha256": "46bf0539ac254331bb4f5e2be26088832bd996301a6d642a1e6db494d957269d",
+      "optional": false
+    },
+    "bot/guard_bot.py": {
+      "sha256": "ee6764d8de4bcc391617ea0ce80b393a1005c36c100b7d1b50a7d84bed6d5f3a",
+      "optional": false
+    },
+    "bot/plugins/db.py": {
+      "sha256": "0acc7a7472f9b9f977524e67fb2a61ebf984faf7ce30d7d773a5bf70d98e486b",
+      "optional": false
+    },
+    "bot/plugins/mc_manage.py": {
+      "sha256": "fd12e8c46fb0c87b45ddb77d511bc035776807e4b6e88491d2c428b5cca16ef4",
+      "optional": false
+    },
+    "bot/plugins/server_situation.py": {
+      "sha256": "98b9c387662244319c04379b946525a4dcad5dffc97eee28142a551be359c95b",
+      "optional": false
+    },
+    "bot/pyproject.toml": {
+      "sha256": "12d3e84054a7b66ef88734ebe6e678bbe6e8d83ce952d819155b5a320a78ff04",
+      "optional": false
+    },
+    "start.bat": {
+      "sha256": "e7f8e85992f986459bc27c24227aa7c85c894078f3bde7ac98a08c672a8a1023",
+      "optional": true
+    },
+    "start.py": {
+      "sha256": "209bc8bc1a85293951621470a4d8f5cf7d8f87d880e7fbe3c79b250ff9b1d5fd",
+      "optional": true
+    },
+    "web/account.css": {
+      "sha256": "683f0d966537e591754a34e53e179f727bd5fa346195fede3738e498e13d0d78",
+      "optional": false
+    },
+    "web/account.html": {
+      "sha256": "7d674be009bc2e3d461508680e562f7ee96cdb29c459c9e751280af23d7317c4",
+      "optional": false
+    },
+    "web/account.js": {
+      "sha256": "5af0fa6a0c92f3dc29063b8707f432ccda3d81e0fa621f32ce80bc8acd40bc90",
+      "optional": false
+    },
+    "web/assets/btn-bind.png": {
+      "sha256": "04c14461dfdbc6b3da26875a063ff5d0e485f3248a10de13dac68fafbb73e22b",
+      "optional": false
+    },
+    "web/assets/btn-login.png": {
+      "sha256": "3353c39b8637ef23a316264d233806ca828ea28f2c2b4bc9f4d06e611901d722",
+      "optional": false
+    },
+    "web/assets/default-bg.jpg": {
+      "sha256": "a402eb0d3a96f9782b833a21687828e4e5fc7a0f10d3939cb465d3b653790f92",
+      "optional": false
+    },
+    "web/autorefresh.js": {
+      "sha256": "909ccd2d0767c66c48dfb0ab4bf830b1ed4a01e2c042619c327e671f147cb16a",
+      "optional": false
+    },
+    "web/bind.css": {
+      "sha256": "2ccac9592c595cbb2d480c6fb10fb2b60617d2e115d9851d89d24516d81c4d15",
+      "optional": false
+    },
+    "web/bind.html": {
+      "sha256": "04ab4a8efe30b1b12480107193152ade3eb4f1c597588ab559cb749dda373770",
+      "optional": false
+    },
+    "web/bind.js": {
+      "sha256": "d25943754b60f344970594d211d3b05694e2e7ac72fc1a182fece12bdf77f04f",
+      "optional": false
+    },
+    "web/index.html": {
+      "sha256": "f85b7953f07d8bbec9f9eda0c09a6dc89dcac692370e6e2b8f8829fba854ceeb",
+      "optional": false
+    },
+    "web/page-edit-runtime.js": {
+      "sha256": "185c7577590046bea50de6ebfe89ef5d0c31f175e45558ba89fd292a9708825d",
+      "optional": false
+    },
+    "web/page-editor.css": {
+      "sha256": "fcfe96708299460fb6e16fdec99d32c6d4e31d708e30227e4a430baf0db43e73",
+      "optional": false
+    },
+    "web/page-editor.html": {
+      "sha256": "2d016aaffa007f3e37cb1bddbb547a114a77ea40f405add4439609df7ce12d44",
+      "optional": false
+    },
+    "web/page-editor.js": {
+      "sha256": "e02ab32a28dc288b609f86e68488932432e308b331f4fbef90d517e90773bd5f",
+      "optional": false
+    },
+    "web/qrcode.js": {
+      "sha256": "18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780",
+      "optional": false
+    },
+    "web/reset.css": {
+      "sha256": "e402f86dfaa61e33f9f5dcebce9db2412e09451a81bd8d50ea2698feb158a51a",
+      "optional": false
+    },
+    "web/reset.html": {
+      "sha256": "f01965f9e5bda50ef3f98cdc0c17f6dfb67eb9ff23f1d2494ebaa154ef6f78ce",
+      "optional": false
+    },
+    "web/reset.js": {
+      "sha256": "422e7a64fe623acfa0458cc03e0e00d672d2225b4b80754d6d35394925f1e5da",
+      "optional": false
+    },
+    "web/review.html": {
+      "sha256": "632ad51bf18313f56e43b1733cb8d560fae3edaa0be23d32d23a0b73901edc2e",
+      "optional": false
+    },
+    "web/review.js": {
+      "sha256": "ab2e1a0b66bd1f9664d0bdf8568e9ede020af496e65faef85a53756044067ef3",
+      "optional": false
+    },
+    "web/script.js": {
+      "sha256": "db211b875d3443c0dec9bd24cf108a65251349b8dfa2c6fa78b88b051bc98a53",
+      "optional": false
+    },
+    "web/server.py": {
+      "sha256": "efc4df5d999437f7aeea1011b0c6f2c1ed22c5aaa9bed5a51aeb588dd4a2279b",
+      "optional": false
+    },
+    "web/setting-config.html": {
+      "sha256": "c65d9ac36f20dc19fc3d05735951c9479402e88260ee305310ec9f2e814900d7",
+      "optional": false
+    },
+    "web/setting-config.js": {
+      "sha256": "dd4aca84e560306e04691aeedbd382f7bf0fc5142322d388c78a2a6e020d6998",
+      "optional": false
+    },
+    "web/setting-login.js": {
+      "sha256": "7f15c7f854befcebdfc4f6b5303e5f5e2d6673742a5a4484bac1b37e06d1a527",
+      "optional": false
+    },
+    "web/setting.css": {
+      "sha256": "a8905ae2f9658ebfc6fae368aa4b3fd6761840e16e79d5c4f9b80089a1a86799",
+      "optional": false
+    },
+    "web/setting.html": {
+      "sha256": "43e1e856f4c8cc3b0376f4cc3df3fa51b92e95b3f0ff52fefbb33f0f1e218fd6",
+      "optional": false
+    },
+    "web/style.css": {
+      "sha256": "08c64ee617fa1dea56d3f85bd11205a7beaea46ee2aba0c1b98c4bbf40376952",
+      "optional": false
+    },
+    "web/user-notice.js": {
+      "sha256": "9f1c4da7f24e75fff35df71ca3f2915f97e2fa8b4604aa14fc590de4cacd63d7",
+      "optional": false
+    }
+  }
+}

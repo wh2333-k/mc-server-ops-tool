@@ -40,7 +40,7 @@ function applyTheme(hex) {
 
 // 配置页：需要先登录（adminToken），未登录自动跳回入口页
 (() => {
-  const adminToken = sessionStorage.getItem('adminToken') || '';
+  let adminToken = sessionStorage.getItem('adminToken') || '';
   if (!adminToken) {
     window.location.replace('/setting');
     return;
@@ -73,7 +73,13 @@ function applyTheme(hex) {
     reset_ttl: document.getElementById('resetTTL'),
     id_change_approval: document.getElementById('idChangeApproval'),
     tutorial_mode: document.getElementById('tutorialMode'),
+    maintenance_mode: document.getElementById('maintenanceMode'),
+    maintenance_message: document.getElementById('maintenanceMessage'),
+    site_announce: document.getElementById('siteAnnounce'),
     auto_update_time: document.getElementById('autoUpdateTime'),
+    update_backup_keep: document.getElementById('updateBackupKeep'),
+    file_check_enabled: document.getElementById('fileCheckEnabled'),
+    feedback_url: document.getElementById('feedbackUrl'),
     public_url: document.getElementById('publicUrl'),
     theme_color: document.getElementById('themeColor'),
   };
@@ -133,6 +139,7 @@ function applyTheme(hex) {
   const announceContent = document.getElementById('announceContent');
   const announceSendBtn = document.getElementById('announceSendBtn');
   const announceHint = document.getElementById('announceHint');
+  const announceShowOnSite = document.getElementById('announceShowOnSite');
   const reviewKeyInput = document.getElementById('reviewKeyInput');
   const reviewLinkInput = document.getElementById('reviewLinkInput');
   const reviewKeyGenBtn = document.getElementById('reviewKeyGenBtn');
@@ -205,7 +212,7 @@ function applyTheme(hex) {
     document.querySelectorAll('.tab-panel').forEach(function (panel) {
       panel.hidden = panel.id !== 'tab-' + name;
     });
-    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批', idchange: '改名审批', logins: '登录记录', stats: '数据统计', audit: '操作审计' };
+    const titles = { basic: '基础设置', pageeditor: '页面外观', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批', idchange: '改名审批', logins: '登录记录', stats: '数据统计', audit: '操作审计' };
     if (pageTitle) {
       pageTitle.textContent = titles[name] || '网站设置';
     }
@@ -355,8 +362,27 @@ function applyTheme(hex) {
     if (fields.tutorial_mode) {
       fields.tutorial_mode.checked = cfg.tutorial_mode !== '0';
     }
+    if (fields.maintenance_mode) {
+      fields.maintenance_mode.checked = cfg.maintenance_mode === '1';
+    }
+    if (fields.maintenance_message) {
+      fields.maintenance_message.value = cfg.maintenance_message || '';
+    }
+    if (fields.site_announce) {
+      fields.site_announce.value = cfg.site_announce || '';
+    }
     if (fields.auto_update_time) {
       fields.auto_update_time.value = cfg.auto_update_time || '';
+    }
+    if (fields.update_backup_keep) {
+      fields.update_backup_keep.value = (cfg.update_backup_keep !== undefined && cfg.update_backup_keep !== '')
+        ? cfg.update_backup_keep : '3';
+    }
+    if (fields.file_check_enabled) {
+      fields.file_check_enabled.checked = cfg.file_check_enabled !== '0';
+    }
+    if (fields.feedback_url) {
+      fields.feedback_url.value = cfg.feedback_url || '';
     }
     if (navIdChange) {
       navIdChange.hidden = cfg.id_change_approval !== '1';
@@ -413,6 +439,16 @@ function applyTheme(hex) {
       showToast('自动更新时间需为 24 小时制 HH:MM，留空表示关闭');
       return;
     }
+    const updateKeep = (fields.update_backup_keep ? fields.update_backup_keep.value : '').trim() || '3';
+    if (!/^\d+$/.test(updateKeep) || Number(updateKeep) < 0 || Number(updateKeep) > 10) {
+      showToast('更新备份保留份数需为 0-10 的整数');
+      return;
+    }
+    const feedbackUrl = (fields.feedback_url ? fields.feedback_url.value.trim() : '');
+    if (feedbackUrl && !/^(?:https?:\/\/[^\s<>"']+|\/[^\s<>"']*)$/i.test(feedbackUrl)) {
+      showToast('反馈网站需以 http://、https:// 或 / 开头（留空表示不显示）');
+      return;
+    }
     const config = {
       login_title: fields.login_title.value.trim(),
       login_btn: fields.login_btn.value.trim(),
@@ -426,7 +462,13 @@ function applyTheme(hex) {
       reset_ttl: fields.reset_ttl.value.trim(),
       id_change_approval: (fields.id_change_approval && fields.id_change_approval.checked) ? '1' : '0',
       tutorial_mode: (fields.tutorial_mode && fields.tutorial_mode.checked) ? '1' : '0',
+      maintenance_mode: (fields.maintenance_mode && fields.maintenance_mode.checked) ? '1' : '0',
+      maintenance_message: fields.maintenance_message ? fields.maintenance_message.value.trim() : '',
+      site_announce: fields.site_announce ? fields.site_announce.value.trim() : '',
       auto_update_time: autoUpdateTime,
+      update_backup_keep: String(Number(updateKeep)),
+      file_check_enabled: (fields.file_check_enabled && fields.file_check_enabled.checked) ? '1' : '0',
+      feedback_url: feedbackUrl,
       public_url: fields.public_url.value.trim(),
       theme_color: fields.theme_color.value,
     };
@@ -449,6 +491,7 @@ function applyTheme(hex) {
     fillConfig(data.config);
     lastConfigData = data.config || {};
     runSetupCheck();
+    checkLockStatus();
     showToast('设置已保存');
   }
 
@@ -532,6 +575,37 @@ function applyTheme(hex) {
       if (!res.ok || !res.data) {
         return;
       }
+      const integrity = res.data.integrity || null;
+      const versionWarn = document.getElementById('versionWarn');
+      const statusEl = document.getElementById('fileCheckStatus');
+      let modified = false;
+      let statusText = '加载中…';
+      if (integrity) {
+        if (integrity.status === 'official') {
+          if (integrity.device_authorized) {
+            statusText = '✓ 已授权本机（免文件校验，按原版处理）';
+          } else {
+            statusText = '✓ 原版（校验通过，已检查 ' + (integrity.checked || 0) + ' 个文件）';
+          }
+        } else if (integrity.status === 'disabled') {
+          statusText = '文件校验已关闭（按改动版处理，玩家页不显示官方反馈入口）';
+        } else if (integrity.manifest === false) {
+          modified = true;
+          statusText = '⚠ 未找到可验证的官方清单（清单缺失或签名校验失败，按改动版处理）';
+        } else {
+          modified = true;
+          statusText = '⚠ 改动版（' + ((integrity.mismatch || []).length) + ' 个文件与发布清单不一致）';
+        }
+      }
+      if (statusEl) statusEl.textContent = statusText;
+      if (versionWarn) {
+        if (modified) {
+          versionWarn.hidden = false;
+          versionWarn.textContent = '⚠ 当前为改动版：程序文件与官方发布清单不一致。遇到问题请联系修改者或自行排查，作者反馈渠道不适用于改动版。';
+        } else {
+          versionWarn.hidden = true;
+        }
+      }
       const apiLocked = !!res.data.api_key_locked;
       const parts = [];
       if (apiLocked) parts.push('插件 API Key 认证已锁定（解除方式：点下方按钮，或重启服务）');
@@ -574,13 +648,48 @@ function applyTheme(hex) {
       }
       const modal = document.getElementById('updateModal');
       document.getElementById('updateTitle').textContent = '发现新版本 ' + d.latest;
-      document.getElementById('updateVersion').textContent = '当前 ' + (d.current || '') + ' → 最新 ' + d.latest;
+      const reserveAt = parseInt(d.reserve_at || 0, 10) || 0;
+      const reserving = reserveAt && reserveAt * 1000 > Date.now();
+      document.getElementById('updateVersion').textContent = '当前 ' + (d.current || '') + ' → 最新 ' + d.latest +
+        (reserving ? '（已预约 ' + new Date(reserveAt * 1000).toLocaleString() + ' 更新）' : '');
       document.getElementById('updateBody').textContent = d.body || '（该版本未填写更新日志）';
       window.__updateUrl = d.url || '';
       const applyBtnEl = document.getElementById('updateApplyBtn');
       if (applyBtnEl) applyBtnEl.hidden = !d.launcher_available;
+      const reserveBtnEl = document.getElementById('updateReserveBtn');
+      if (reserveBtnEl) {
+        reserveBtnEl.hidden = !!d.high_risk || !d.launcher_available;
+        reserveBtnEl.textContent = reserving ? '已预约' : '预约更新';
+      }
       if (modal) modal.hidden = false;
     });
+
+    const reserveBtn = document.getElementById('updateReserveBtn');
+    if (reserveBtn) {
+      reserveBtn.addEventListener('click', async function () {
+        if (!window.confirm('预约更新会在到达「更新设置」里的预约更新时间时自动下载更新并重启启动器。\n\n确定预约更新吗？')) {
+          return;
+        }
+        reserveBtn.disabled = true;
+        reserveBtn.textContent = '正在预约…';
+        try {
+          const r = await api('/api/setting/update-reserve', { method: 'POST', body: {} });
+          if (r.ok && r.data && r.data.success) {
+            showToast(r.data.message || '已预约更新');
+            reserveBtn.textContent = '已预约';
+            setTimeout(function () { try { window.close(); } catch (e) {} }, 800);
+          } else {
+            showToast((r.data && r.data.message) || '预约更新失败');
+            reserveBtn.textContent = '预约更新';
+          }
+        } catch (e) {
+          showToast('预约更新失败');
+          reserveBtn.textContent = '预约更新';
+        } finally {
+          reserveBtn.disabled = false;
+        }
+      });
+    }
 
     const applyBtn = document.getElementById('updateApplyBtn');
     if (applyBtn) {
@@ -1002,7 +1111,10 @@ function applyTheme(hex) {
     announceSendBtn.disabled = true;
     const { ok, data } = await api('/api/setting/announce', {
       method: 'POST',
-      body: JSON.stringify({ content: content }),
+      body: JSON.stringify({
+        content: content,
+        show_on_site: !!(announceShowOnSite && announceShowOnSite.checked),
+      }),
     });
     announceSendBtn.disabled = false;
     if (!ok) {
@@ -1050,6 +1162,7 @@ function applyTheme(hex) {
       return;
     }
     if (data.token) {
+      adminToken = data.token;
       sessionStorage.setItem('adminToken', data.token);
     }
     currentPassword.value = '';
@@ -1493,7 +1606,7 @@ function applyTheme(hex) {
       bgFileName.textContent = f ? f.name : '未选择文件';
     });
   }
-  pluginLoadBtn.addEventListener('click', loadPluginDir);
+  pluginLoadBtn.addEventListener('click', function () { loadPluginDir(); });
   pluginFile.addEventListener('change', function () { loadPluginFile(pluginFile.value); });
   pluginSaveBtn.addEventListener('click', savePluginFile);
   saveBtn.addEventListener('click', doSave);

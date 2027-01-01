@@ -36,6 +36,18 @@
           <span class="account-label">QQ 绑定</span>
           <span class="account-value" id="qqBindState">—</span>
         </div>
+        <div class="account-row" id="firstLoginRow" hidden>
+          <span class="account-label">注册时间</span>
+          <span class="account-value" id="firstLoginAt">—</span>
+        </div>
+        <div class="account-row" id="boundAtRow" hidden>
+          <span class="account-label">QQ 绑定时间</span>
+          <span class="account-value" id="boundAt">—</span>
+        </div>
+        <div class="account-row" id="lastChangeRow" hidden>
+          <span class="account-label">上次改名时间</span>
+          <span class="account-value" id="lastChangeAt">—</span>
+        </div>
         <p class="account-hint" id="idChangeState" hidden></p>
         <div class="account-actions">
           <button class="btn-secondary" type="button" id="unbindBtn" hidden>解绑 QQ</button>
@@ -68,11 +80,12 @@
       </div>
     </section>
 
-    <div class="credit">背景图来源于网络，非商用，若侵权请联系腐竹删除</div>
+    <div class="credit" id="credit">背景图来源于网络，非商用，若侵权请联系腐竹删除</div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </div>
   <script src="account.js"></script>
   <script src="/autorefresh.js"></script>
   <script src="/user-notice.js"></script>
+  <script src="/page-edit-runtime.js" data-page="account"></script>
 </body>
 </html>

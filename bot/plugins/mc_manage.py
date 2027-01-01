@@ -1,5 +1,6 @@
 import os
 import json
+import hmac
 import time
 import uuid
 import re
@@ -26,16 +27,40 @@ except Exception:
     pass
 
 # ========== 配置区 ==========
-API_KEY = db.config_get("site.sap_api_key", "") or os.environ.get("SAP_API_KEY", "")
+def _get_api_key() -> str:
+    """API Key 每次按需读取，配置页轮换后无需重启机器人。"""
+    return (db.config_get("site.sap_api_key", "") or os.environ.get("SAP_API_KEY", "") or "").strip()
+
+
 TOKEN_TTL = 300
 # 数据统一存 SQLite（data/mc_bot.db，见 plugins/db.py）
 # 通知群 openid、少年游私聊 openid 存在 config 表
 # ===== RCON（拒绝登录后踢出玩家）=====
 RCON_HOST = "127.0.0.1"
 RCON_PORT = 25575
-RCON_PASSWORD = "dtxcGNu0Ee8AVnwULHy5"
 KICK_REASON = "登录端拒绝通过解密申请"
 # ==============================
+
+
+def _get_rcon_config():
+    """RCON 配置：优先数据库 site.rcon_*，其次环境变量 RCON_*，最后本地默认。"""
+    host = (db.config_get("site.rcon_host", "") or os.environ.get("RCON_HOST", "") or RCON_HOST).strip() or RCON_HOST
+    raw_port = db.config_get("site.rcon_port", "") or os.environ.get("RCON_PORT", "") or str(RCON_PORT)
+    try:
+        port = int(str(raw_port).strip())
+    except (TypeError, ValueError):
+        port = RCON_PORT
+    password = (db.config_get("site.rcon_password", "") or os.environ.get("RCON_PASSWORD", "") or "").strip()
+    return host, port, password
+
+
+def _login_base_url() -> str:
+    """登录链接基址：优先配置页公网地址 site.public_url，否则本机站点端口。"""
+    base = (db.config_get("site.public_url", "") or os.environ.get("SITE_PUBLIC_URL", "") or "").strip().rstrip("/")
+    if base:
+        return base
+    port = str(os.environ.get("SITE_PORT", "") or "8080").strip() or "8080"
+    return f"http://127.0.0.1:{port}"
 # ============================
 
 # ===== 群禁言（全员禁言，少年游除外）=====
@@ -120,7 +145,10 @@ async def auth_middleware(request: Request, call_next):
     if not auth_header.startswith("Bearer "):
         return JSONResponse(status_code=401, content={"success": False, "message": "未提供认证令牌"})
     key = auth_header[7:]
-    if key != API_KEY:
+    expected = _get_api_key()
+    if not expected:
+        return JSONResponse(status_code=503, content={"success": False, "message": "API密钥未配置"})
+    if not hmac.compare_digest(key, expected):
         return JSONResponse(status_code=403, content={"success": False, "message": "API密钥错误"})
 
     return await call_next(request)
@@ -193,7 +221,7 @@ async def auth_request(request: Request):
 
     return {
         "success": True, "token": token,
-        "login_url": f"http://127.0.0.1:8082/login?token={token}",
+        "login_url": f"{_login_base_url()}/login?token={token}",
         "expire_in": TOKEN_TTL
     }
 
@@ -354,10 +382,15 @@ async def handle_bind(bot: Bot, event: C2CMessageCreateEvent):
         await reply(bot, event, "❌ 验证码已过期，请回网页重新获取")
         return
 
+    if row.get("used_at"):
+        await reply(bot, event, "❌ 该验证码已使用，请回网页重新获取")
+        return
     mc_name = row["mc_name"]
     sender = event.get_user_id()
+    if not db.bind_code_mark_used(code):
+        await reply(bot, event, "❌ 该验证码已使用，请回网页重新获取")
+        return
     db.bind_add(mc_name, sender)
-    db.bind_code_mark_used(code)
     await reply(bot, event, f"✅ 绑定成功\nMC账号：{mc_name}\nQQ：{sender[:12]}...")
 
 
@@ -438,8 +471,11 @@ confirm_cmd = on_command("确认", priority=2, block=True)
 
 def _kick_player(mc_name: str) -> tuple:
     """通过 RCON 踢出指定玩家。返回 (成功, 信息)。"""
+    host, port, password = _get_rcon_config()
+    if not password:
+        return False, "未配置 RCON 密码"
     try:
-        with MCRcon(RCON_HOST, RCON_PASSWORD, port=RCON_PORT) as mcr:
+        with MCRcon(host, password, port=port) as mcr:
             resp = mcr.command(f"kick {mc_name} {KICK_REASON}")
             return True, resp or ""
     except Exception as e:
@@ -528,7 +564,9 @@ async def handle_confirm(bot: Bot, event: C2CMessageCreateEvent):
         await respond(bot, event, f"⚠️ 该请求已处理（状态：{data['status']}）")
         return
 
-    db.token_set_status(token, "approved")
+    if not db.token_set_status(token, "approved"):
+        await respond(bot, event, "⚠️ 该请求已处理")
+        return
     await respond(bot, event, f"✅ 已确认登录\n游戏ID：{mc_name}\n请返回游戏")
 
 
@@ -577,7 +615,9 @@ async def handle_deny(bot: Bot, event: C2CMessageCreateEvent):
         await respond(bot, event, "⚠️ 该请求已处理")
         return
 
-    db.token_set_status(token, "denied")
+    if not db.token_set_status(token, "denied"):
+        await respond(bot, event, "⚠️ 该请求已处理")
+        return
     await respond(bot, event, f"❌ 已拒绝登录\n游戏ID：{mc_name}")
     # 拒绝即踢：通过 RCON 将对应 MC 账号踢出服务器
     try:
@@ -606,7 +646,9 @@ async def handle_approve(bot: Bot, event: C2CMessageCreateEvent):
     if data["status"] != "pending":
         await reply(bot, event, f"⚠️ 该请求已处理（状态：{data['status']}）")
         return
-    db.token_set_status(token, "approved")
+    if not db.token_set_status(token, "approved"):
+        await reply(bot, event, "⚠️ 该请求已处理")
+        return
     await reply(bot, event, f"✅ 已通过\n游戏ID：{data['username']}")
 
 
@@ -753,10 +795,14 @@ async def _decide_reset(bot, event, req_id: str, approve: bool):
         return
 
     if approve:
-        db.reset_request_set_status(req_id, "approved")
+        if not db.reset_request_set_status(req_id, "approved"):
+            await reply(bot, event, "⚠️ 该申请已处理")
+            return
         await reply(bot, event, f"✅ 已通过，请在网页设置新密码\n账号：{row['mc_name']}\n5 分钟内有效")
     else:
-        db.reset_request_set_status(req_id, "denied")
+        if not db.reset_request_set_status(req_id, "denied"):
+            await reply(bot, event, "⚠️ 该申请已处理")
+            return
         await reply(bot, event, f"❌ 已拒绝重置\n账号：{row['mc_name']}")
 
 
