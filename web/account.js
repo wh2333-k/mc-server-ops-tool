@@ -79,6 +79,12 @@ function applyTheme(hex) {
   const logList = document.getElementById('logList');
   const formerNamesRow = document.getElementById('formerNamesRow');
   const formerNames = document.getElementById('formerNames');
+  const firstLoginRow = document.getElementById('firstLoginRow');
+  const firstLoginAt = document.getElementById('firstLoginAt');
+  const boundAtRow = document.getElementById('boundAtRow');
+  const boundAt = document.getElementById('boundAt');
+  const lastChangeRow = document.getElementById('lastChangeRow');
+  const lastChangeAt = document.getElementById('lastChangeAt');
   const idChangeState = document.getElementById('idChangeState');
   const changeIdBtn = document.getElementById('changeIdBtn');
   const idChangeForm = document.getElementById('idChangeForm');
@@ -203,6 +209,18 @@ function applyTheme(hex) {
         formerNamesRow.hidden = true;
         formerNames.textContent = '';
       }
+      function setTimeRow(row, valueEl, ts) {
+        if (ts) {
+          row.hidden = false;
+          valueEl.textContent = formatTime(ts);
+        } else {
+          row.hidden = true;
+          valueEl.textContent = '—';
+        }
+      }
+      setTimeRow(firstLoginRow, firstLoginAt, data.first_login_at);
+      setTimeRow(boundAtRow, boundAt, data.bound_at);
+      setTimeRow(lastChangeRow, lastChangeAt, data.last_name_change_at);
       const remain = Number(data.id_change_cooldown_remaining || 0);
       const pending = data.pending_id_change;
       if (pending) {
