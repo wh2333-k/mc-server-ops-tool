@@ -79,7 +79,8 @@ function applyTheme(hex) {
       const list = (data && data.images) || [];
       if (list.length) {
         bg.src = list[Math.floor(Math.random() * list.length)];
-        document.getElementById('credit').hidden = false;
+        var creditEl = document.getElementById('credit');
+        if (creditEl) creditEl.hidden = false;
       }
     } catch (error) {
       // 加载失败就保持默认底色
@@ -350,9 +351,31 @@ function applyTheme(hex) {
     }
   }
 
+  // 同浏览器 24 小时自动登录：官网登录过（服务端 Cookie）则无需再次输入密码
+  async function tryAutoLogin() {
+    const token =
+      readToken() ||
+      (sessionStorage.getItem('testMode') ? sessionStorage.getItem('testToken') : '');
+    if (!token || isTest) return;
+    try {
+      const resp = await fetch('/api/auto-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      const data = await resp.json().catch(() => null);
+      if (resp.ok && data && data.success) {
+        finishLogin(data);
+      }
+    } catch (e) {}
+  }
+
   loadRandomBackground();
   applyConfig();
   loadPlayerId();
+  tryAutoLogin();
   loadMcStatus();
   setInterval(loadMcStatus, 30000);
 })();

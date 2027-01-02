@@ -1,3 +1,4 @@
+import asyncio
 import os
 import time
 from nonebot import on_command
@@ -54,10 +55,15 @@ def query_status():
     return False, 0, 0, 0, [], "", "", False, addr or LOCAL_ADDR, port
 
 
+async def query_status_async():
+    """在线程中执行阻塞的 MC 状态查询，避免卡住事件循环。"""
+    return await asyncio.to_thread(query_status)
+
+
 async def _handle_status(bot: Bot, event: C2CMessageCreateEvent):
     openid = event.get_user_id()
     addr, port = _cfg_addr()
-    alive, latency, online, maxp, names, motd, version, via_public, host, used_port = query_status()
+    alive, latency, online, maxp, names, motd, version, via_public, host, used_port = await query_status_async()
 
     if not alive:
         base = (

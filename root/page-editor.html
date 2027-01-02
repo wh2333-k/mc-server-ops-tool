@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>官网页面配置</title>
+  <link rel="stylesheet" href="/page-editor.css">
+</head>
+<body class="pe-editor">
+  <div class="pe-layout">
+    <aside class="pe-side">
+      <div class="pe-side__title">页面</div>
+      <div id="pePages" class="pe-pages"></div>
+      <div class="pe-side__title">模块（拖动排序 / 隐藏）</div>
+      <div id="peBlocks" class="pe-blocks"></div>
+      <div class="pe-side__tip">在右侧直接点击文字修改，拖动模块排序；图片点选后可更换。保存后立即对所有访客生效。</div>
+    </aside>
+    <section class="pe-main">
+      <div class="pe-toolbar">
+        <button id="peReload" class="pe-btn" type="button">重新加载</button>
+        <button id="peTextBtn" class="pe-btn" type="button" disabled>修改文字</button>
+<button id="peImageBtn" class="pe-btn" type="button" disabled>更换图片</button>
+<button id="peBgBtn" class="pe-btn" type="button">更换背景</button>
+        <span id="peHint" class="pe-hint"></span>
+        <span id="peStatus" class="pe-status"></span>
+        <button id="peSaveBtn" class="pe-btn pe-btn--primary" type="button">保存</button>
+      </div>
+      <div id="peFrameWrap" class="pe-frame-wrap">
+        <iframe id="peFrame" class="pe-frame" title="页面预览"></iframe>
+        <div id="peOverlay" class="pe-overlay" aria-hidden="true"></div>
+        <div id="peDropLine" class="pe-drop-line" hidden></div>
+      </div>
+    </section>
+  </div>
+
+  <div id="peModal" class="pe-modal" hidden>
+    <div class="pe-modal__box" role="dialog" aria-modal="true">
+      <div class="pe-modal__head">
+        <h3 id="peModalTitle">修改</h3>
+        <button id="peModalClose" class="pe-icon-btn" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div id="peTextArea" class="pe-modal__body" hidden>
+        <label class="pe-label" for="peTextInput">文字内容</label>
+        <textarea id="peTextInput" class="pe-input pe-textarea" rows="3"></textarea>
+        <div class="pe-modal__actions">
+          <button id="peTextApply" class="pe-btn pe-btn--primary" type="button">应用</button>
+          <button class="pe-btn" data-close type="button">取消</button>
+        </div>
+      </div>
+      <div id="peImageArea" class="pe-modal__body" hidden>
+        <div class="pe-img-preview"><img id="peImgPreview" alt=""></div>
+        <label class="pe-label" for="peImgUrl">图片地址（http/https 或站内路径）</label>
+        <input id="peImgUrl" class="pe-input" type="text" placeholder="https://... 或 /api/page-image?name=...">
+        <div class="pe-img-actions">
+          <button id="peImgApply" class="pe-btn pe-btn--primary" type="button">应用地址</button>
+          <label class="pe-btn pe-upload"><input id="peImgFile" type="file" accept="image/*" hidden>上传图片…</label>
+          <button id="peImgReset" class="pe-btn" type="button" hidden>恢复默认背景</button>
+          <button class="pe-btn" data-close type="button">取消</button>
+        </div>
+        <p class="pe-modal__tip">上传的图片会自动压缩（最长边 ≤1600px，GIF 动图保留原样）；也可以直接粘贴外部图片地址。</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.PAGE_EDITOR_CONFIG = {
+      pages: [
+        { id: 'index', label: '官网首页', url: '/' },
+        { id: 'reset', label: '找回密码', url: '/reset.html' }
+      ],
+      configUrl: '/api/page-config',
+      saveUrl: '/api/setting/page-editor',
+      imageUrl: '/api/setting/page-image',
+      resetUrl: '',
+      editParam: 'pe=1'
+    };
+  </script>
+  <script src="/page-editor.js"></script>
+</body>
+</html>

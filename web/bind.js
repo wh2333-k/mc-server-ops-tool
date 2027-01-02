@@ -139,7 +139,8 @@ function applyTheme(hex) {
       const list = (data && data.images) || [];
       if (list.length) {
         bg.src = list[Math.floor(Math.random() * list.length)];
-        document.getElementById('credit').hidden = false;
+        var creditEl = document.getElementById('credit');
+        if (creditEl) creditEl.hidden = false;
       }
     } catch (error) {
       // 保持默认底色

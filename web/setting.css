@@ -893,3 +893,32 @@ body {
   border: 1px solid rgba(0, 0, 0, 0.12);
   border-radius: 10px;
 }
+
+/* 页面外观编辑器 */
+.page-editor-intro {
+  margin-bottom: 14px;
+}
+.page-editor-intro .card__title {
+  margin-bottom: 6px;
+}
+.page-editor-intro .card__desc {
+  margin: 0;
+  color: #6b7280;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.page-editor-frame {
+  display: block;
+  width: 100%;
+  height: calc(100vh - 250px);
+  min-height: 620px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 14px;
+  background: #fff;
+}
+@media (max-width: 760px) {
+  .page-editor-frame {
+    height: 72vh;
+    min-height: 520px;
+  }
+}

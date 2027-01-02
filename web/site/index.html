@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>服务器官网</title>
+  <link rel="stylesheet" href="/site/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/">
+      <span class="brand-logo">⛏</span>
+      <span>服务器官网</span>
+    </a>
+    <nav class="site-nav">
+      <a href="#intro">服务器介绍</a>
+      <a href="#server">服务器信息</a>
+      <a href="#news">公告</a>
+    </nav>
+    <div class="account-area">
+      <button type="button" class="avatar-btn" id="avatarBtn" aria-label="账号登录">
+        <span class="avatar-circle" id="avatarCircle">?</span>
+        <span class="avatar-name" id="avatarName" hidden></span>
+      </button>
+      <div class="user-menu" id="userMenu" hidden>
+        <span class="menu-user" id="menuUser"></span>
+        <button type="button" class="link-btn" id="logoutBtn">退出登录</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="banner" id="maintenanceBanner" hidden></div>
+
+    <section class="hero" id="intro">
+      <h1 id="heroTitle">欢迎来到本服务器</h1>
+      <p>官网内容与图片正在制作中（占位），稍后会补充服务器介绍、玩法截图与开服信息。先放上服务器入口、登录和找回密码。</p>
+      <div class="hero-actions">
+        <button type="button" class="primary" id="copyAddrHero">复制服务器地址</button>
+        <button type="button" id="joinGroupHero">加入 QQ 群</button>
+      </div>
+    </section>
+
+    <section class="cards" id="server">
+      <div class="card">
+        <h2>服务器状态</h2>
+        <div class="value"><span class="status-dot" id="statusDot"></span><span id="statusText">加载中…</span></div>
+        <div class="muted" id="statusMuted">&nbsp;</div>
+      </div>
+      <div class="card">
+        <h2>服务器地址</h2>
+        <div class="value" id="serverAddr">whsny.bbroot.com</div>
+        <div class="row">
+          <button type="button" id="copyAddrCard">复制地址</button>
+          <span class="muted" id="joinHint">请进入服务器完成注册</span>
+        </div>
+      </div>
+      <div class="card">
+        <h2>玩家群</h2>
+        <div class="value" id="groupText">加载中…</div>
+        <div class="row">
+          <button type="button" id="joinGroupCard">加入 QQ 群</button>
+          <span class="muted" id="registerHint">注册请到服务器内完成</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="news">
+      <h2>公告 / 更新动态</h2>
+      <p class="placeholder">这里之后会展示服务器公告和更新动态（占位）。</p>
+    </section>
+
+    <section class="section">
+      <h2>账号说明</h2>
+      <p class="placeholder">
+        官网右上角头像可以登录账号（与账号中心账号密码相同）。注册请在服务器内完成；
+        登录后同一浏览器打开游戏登录页会自动登录（24 小时有效）。忘记密码可前往
+        <a href="/site/reset.html">找回密码</a>。
+      </p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>服务器官网（占位版） · <span id="versionText">版本读取中…</span></span>
+    <span>
+      <span id="modifiedBadge" hidden style="color:#b45309;font-weight:600;margin-right:8px">改动版</span>
+      <a id="feedbackLink" href="#" target="_blank" rel="noopener" hidden>问题反馈</a>
+    </span>
+  </footer>
+
+  <div class="modal-mask" id="loginModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+      <button type="button" class="modal-close" id="loginClose" aria-label="关闭">×</button>
+      <h2 id="loginTitle">账号登录</h2>
+      <p class="modal-sub">使用游戏账号和密码登录</p>
+      <form id="loginForm" autocomplete="off">
+        <div class="field">
+          <label for="loginAccount">游戏 ID</label>
+          <input type="text" id="loginAccount" placeholder="请输入游戏ID" maxlength="32">
+        </div>
+        <div class="field">
+          <label for="loginPassword">密码</label>
+          <input type="password" id="loginPassword" placeholder="请输入密码" maxlength="64">
+        </div>
+        <div class="form-error" id="loginError"></div>
+        <div class="modal-actions">
+          <button type="submit" class="primary" id="loginSubmit">登录</button>
+          <button type="button" id="loginRegisterTip">注册</button>
+        </div>
+      </form>
+      <div class="modal-foot">
+        <a href="/site/reset.html">忘记密码？</a>
+        <span class="muted">注册请在服务器内完成</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="/site/site.js"></script>
+  <script src="/page-edit-runtime.js" data-page="site_index"></script>
+</body>
+</html>

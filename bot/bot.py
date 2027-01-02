@@ -96,7 +96,7 @@ if _superusers:
 nonebot.init(
     driver="~fastapi+~httpx+~websockets",
     host="0.0.0.0",
-    port=int(os.environ.get("BOT_PORT", "8081")),
+    port=int(os.environ.get("BOT_PORT", "8082")),
 )
 
 driver = nonebot.get_driver()
