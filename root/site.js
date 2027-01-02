@@ -7,6 +7,9 @@
   var toastTimer = 0;
   var groupUrl = '';
   var groupId = '';
+  var CONFIG_POLL_MS = 15000;
+  var configTimer = null;
+  var defaultServerAddr = '';
 
   function $(id) { return document.getElementById(id); }
 
@@ -137,16 +140,49 @@
     }
   }
 
-  async function loadConfig() {
+  function resolveServerAddr(c) {
+    var pub = String((c && c.public_url) || '').trim();
+    if (pub) {
+      if (/^https?:\/\//i.test(pub)) {
+        try {
+          var u = new URL(pub);
+          if (u.hostname) {
+            var port = u.port && u.port !== '80' && u.port !== '443' ? ':' + u.port : '';
+            return u.hostname + port;
+          }
+        } catch (e) {}
+      }
+      return pub.replace(/\s+/g, '');
+    }
+    var addr = String((c && c.mc_addr) || '').trim();
+    if (addr && !/^(localhost|127\.0\.0\.1|\[?::1\]?)$/i.test(addr)) {
+      var mp = String((c && c.mc_port) || '').trim();
+      return (mp && mp !== '25565') ? (addr + ':' + mp) : addr;
+    }
+    return '';
+  }
+
+  function applyPublicConfig(c) {
+    if (!c) return;
+    if (c.theme_color) applyTheme(c.theme_color);
+    groupUrl = String(c.qq_group_url || '').trim();
+    groupId = String(c.qq_group_id || '').trim();
+    var groupText = $('groupText');
+    if (groupText) groupText.textContent = groupId ? ('群号：' + groupId) : '暂未配置';
+    var serverEl = $('serverAddr');
+    if (serverEl) {
+      var addr = resolveServerAddr(c);
+      if (addr) serverEl.textContent = addr;
+      else if (defaultServerAddr) serverEl.textContent = defaultServerAddr;
+    }
+  }
+
+  async function loadConfig(isPoll) {
     try {
-      var resp = await fetch('/api/config', { cache: 'no-store' });
+      var url = '/api/config' + (isPoll ? '?poll=1' : '');
+      var resp = await fetch(url, { cache: 'no-store' });
       var data = await resp.json();
-      var c = (data && data.config) || {};
-      if (c.theme_color) applyTheme(c.theme_color);
-      if (c.qq_group_url) groupUrl = String(c.qq_group_url);
-      if (c.qq_group_id) groupId = String(c.qq_group_id);
-      var groupText = $('groupText');
-      if (groupText) groupText.textContent = groupId ? ('群号：' + groupId) : '暂未配置';
+      applyPublicConfig((data && data.config) || {});
     } catch (e) {}
   }
 
@@ -192,6 +228,8 @@
         } else if (site.site_announce) {
           banner.textContent = '📢 ' + site.site_announce;
           banner.hidden = false;
+        } else {
+          banner.hidden = true;
         }
       }
     } catch (e) {}
@@ -345,10 +383,29 @@
     if (joinCard) joinCard.addEventListener('click', openGroup);
   }
 
+  function startConfigPolling() {
+    if (configTimer !== null) return;
+    configTimer = setInterval(function () {
+      if (document.hidden) return;
+      loadConfig(true);
+      loadVersion();
+    }, CONFIG_POLL_MS);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) {
+        loadConfig(true);
+        loadVersion();
+      }
+    });
+  }
+
+  var serverAddrEl = $('serverAddr');
+  if (serverAddrEl) defaultServerAddr = (serverAddrEl.textContent || '').trim();
+
   bindEvents();
-  loadConfig();
+  loadConfig(false);
   loadVersion();
   loadStatus();
   loadAccount();
   setInterval(loadStatus, 30000);
+  startConfigPolling();
 })();

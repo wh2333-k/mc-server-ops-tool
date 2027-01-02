@@ -81,6 +81,8 @@ function applyTheme(hex) {
     file_check_enabled: document.getElementById('fileCheckEnabled'),
     feedback_url: document.getElementById('feedbackUrl'),
     public_url: document.getElementById('publicUrl'),
+    mc_addr: document.getElementById('mcAddr'),
+    mc_port: document.getElementById('mcPort'),
     theme_color: document.getElementById('themeColor'),
   };
   const saveBtn = document.getElementById('saveBtn');
@@ -388,6 +390,8 @@ function applyTheme(hex) {
       navIdChange.hidden = cfg.id_change_approval !== '1';
     }
     fields.public_url.value = cfg.public_url || '';
+    if (fields.mc_addr) fields.mc_addr.value = cfg.mc_addr || '127.0.0.1';
+    if (fields.mc_port) fields.mc_port.value = (cfg.mc_port !== undefined && cfg.mc_port !== '') ? cfg.mc_port : '25565';
     fields.theme_color.value = cfg.theme_color || '#12b886';
     applyTheme(cfg.theme_color || '#12b886');
     botAppid.value = cfg.bot_appid || '';
@@ -449,6 +453,10 @@ function applyTheme(hex) {
       showToast('反馈网站需以 http://、https:// 或 / 开头（留空表示不显示）');
       return;
     }
+    const mcAddr = (fields.mc_addr ? fields.mc_addr.value.trim() : '');
+    const mcPort = (fields.mc_port ? fields.mc_port.value.trim() : '');
+    if (mcAddr && (mcAddr.length > 200 || !/^[A-Za-z0-9._:\[\]-]+$/.test(mcAddr))) { showToast('MC 状态查询地址格式不正确'); return; }
+    if (mcPort && (!/^\d+$/.test(mcPort) || Number(mcPort) < 1 || Number(mcPort) > 65535)) { showToast('MC 状态查询端口需为 1-65535 的整数'); return; }
     const config = {
       login_title: fields.login_title.value.trim(),
       login_btn: fields.login_btn.value.trim(),
@@ -470,6 +478,8 @@ function applyTheme(hex) {
       file_check_enabled: (fields.file_check_enabled && fields.file_check_enabled.checked) ? '1' : '0',
       feedback_url: feedbackUrl,
       public_url: fields.public_url.value.trim(),
+      mc_addr: mcAddr,
+      mc_port: mcPort,
       theme_color: fields.theme_color.value,
     };
     saveBtn.disabled = true;

@@ -175,8 +175,20 @@ def _is_local_request(handler) -> bool:
 class Handler(BaseHTTPRequestHandler):
     server_version = "SapRootSite/1.0"
 
+    def handle_one_request(self):
+        # 客户端主动断开/超时（如浏览器取消请求、WinError 10053/10054）属正常现象，
+        # 不打印 traceback 噪声；其余异常仍交给基类处理。
+        try:
+            super().handle_one_request()
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, TimeoutError):
+            self.close_connection = True
+
     def log_message(self, fmt, *args):
-        print("[root] " + (fmt % args), flush=True)
+        msg = fmt % args
+        # 页面加载时请求 /api/version 获取版本与反馈信息，属正常探活；不写访问日志，避免刷屏
+        if "/api/version" in msg or "/api/mc-status" in msg or "/api/config?poll=1" in msg:
+            return
+        print("[root] " + msg, flush=True)
 
     def _send_bytes(self, status, body, content_type, extra_headers=(), cache_control="no-store"):
         self.send_response(status)

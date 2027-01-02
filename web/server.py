@@ -119,7 +119,7 @@ _migrate_legacy_data(DATA_DIR)
 BOT_DB = os.environ.get("BOT_DB", str(DATA_DIR / "mc_bot.db"))
 HOST = os.environ.get("SITE_HOST", "0.0.0.0")
 PORT = int(os.environ.get("SITE_PORT", "8080"))
-APP_VERSION = "V1.04"
+APP_VERSION = "V1.05"
 GITHUB_REPO = "wh2333-k/mc-server-ops-tool"
 _update_cache = {"ts": 0.0, "data": None}
 _update_cache_lock = threading.RLock()
@@ -655,7 +655,7 @@ def list_backgrounds():
     ]
 
 
-PAGE_EDITOR_PAGES = ("index", "bind", "reset", "account", "review")
+PAGE_EDITOR_PAGES = ("index", "bind", "reset", "account", "review", "site_index", "site_reset")
 PAGE_IMG_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 PAGE_IMG_MAX_BYTES = 8 * 1024 * 1024
 PAGE_IMG_DIR = DATA_DIR / "page_images"
@@ -1041,6 +1041,8 @@ SITE_CONFIG_DEFAULTS = {
     "file_check_enabled": "1",
     "feedback_url": "",
     "public_url": "",
+    "mc_addr": "127.0.0.1",
+    "mc_port": "25565",
     "theme_color": "#12b886",
     # 机器人 / 插件相关（全部由配置页维护）
     "bot_appid": "",
@@ -2627,8 +2629,85 @@ _mc_status_cache = {"at": 0.0, "data": None}
 _mc_status_lock = threading.Lock()
 
 
+def _mc_proxy_v2_header(peer):
+    """构造 PROXY protocol v2 头：来源记为 127.0.0.1（或 ::1）。
+
+    适配 MC 端 paper-global.yml 的 proxies.proxy-protocol: true；直连本机
+    Server List Ping 不带 PROXY 头会被服务器挂起直到超时。
+    """
+    import ipaddress
+
+    host = str(peer[0]).split("%")[0]
+    try:
+        port = int(peer[1])
+    except (IndexError, TypeError, ValueError):
+        return None
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.version == 4:
+            src = ipaddress.ip_address("127.0.0.1")
+            family = 0x11
+        else:
+            src = ipaddress.ip_address("::1")
+            family = 0x21
+        addr = src.packed + ip.packed + struct.pack(">HH", 50000, port)
+    except ValueError:
+        return None
+    return b"\r\n\r\n\x00\r\nQUIT\n" + bytes([0x21, family]) + struct.pack(">H", len(addr)) + addr
+
+
+def _mc_ping_once(host, port, send_proxy):
+    """单次 MC Server List Ping；send_proxy=True 时先发送 PROXY v2 头。"""
+    with socket.create_connection((host, port), timeout=2) as sock:
+        sock.settimeout(2)
+        if send_proxy:
+            header = _mc_proxy_v2_header(sock.getpeername())
+            if header is None:
+                raise ValueError("无法构造 PROXY v2 头")
+            sock.sendall(header)
+        handshake = (
+            _mc_varint(0x00)
+            + _mc_varint(47)
+            + _mc_varint(len(host.encode("utf-8")))
+            + host.encode("utf-8")
+            + struct.pack(">H", port)
+            + _mc_varint(1)
+        )
+        sock.sendall(_mc_varint(len(handshake)) + handshake)
+        sock.sendall(b"\x01\x00")
+        length = _mc_read_varint(sock)
+        payload = _mc_read_exact(sock, length)
+        idx = 0
+        _pid, idx = _mc_varint_from(payload, idx)
+        slen, idx = _mc_varint_from(payload, idx)
+        raw = payload[idx:idx + slen].decode("utf-8", errors="replace")
+        info = json.loads(raw)
+
+        sent = time.time()
+        token = 0x123456789ABCDEF & 0x7FFFFFFFFFFFFFFF
+        ping_packet = _mc_varint(0x01) + struct.pack(">q", token)
+        sock.sendall(_mc_varint(len(ping_packet)) + ping_packet)
+        plen = _mc_read_varint(sock)
+        _mc_read_exact(sock, plen)
+        latency = round((time.time() - sent) * 1000)
+
+        players = info.get("players") or {}
+        version = info.get("version") or {}
+        return {
+            "online": int(players.get("online") or 0),
+            "max": int(players.get("max") or 0),
+            "latency_ms": latency,
+            "motd": _mc_text(info.get("description")).strip(),
+            "version": str(version.get("name") or ""),
+        }
+
+
 def query_mc_status(use_cache=True):
-    """标准库实现的 MC Server List Ping（含 ping 往返延迟）。"""
+    """标准库实现的 MC Server List Ping（含 ping 往返延迟）。
+
+    先按普通连接查询；若服务器开启 PROXY protocol（proxy-protocol: true），
+    直连会超时，此时自动带 PROXY v2 头重试。
+    """
     now = time.time()
     with _mc_status_lock:
         cached = _mc_status_cache.get("data")
@@ -2651,49 +2730,18 @@ def query_mc_status(use_cache=True):
         "version": "",
         "message": "",
     }
-    try:
-        with socket.create_connection((host, port), timeout=3) as sock:
-            sock.settimeout(3)
-            handshake = (
-                _mc_varint(0x00)
-                + _mc_varint(47)
-                + _mc_varint(len(host.encode("utf-8")))
-                + host.encode("utf-8")
-                + struct.pack(">H", port)
-                + _mc_varint(1)
-            )
-            sock.sendall(_mc_varint(len(handshake)) + handshake)
-            sock.sendall(b"\x01\x00")
-            length = _mc_read_varint(sock)
-            payload = _mc_read_exact(sock, length)
-            idx = 0
-            _pid, idx = _mc_varint_from(payload, idx)
-            slen, idx = _mc_varint_from(payload, idx)
-            raw = payload[idx:idx + slen].decode("utf-8", errors="replace")
-            info = json.loads(raw)
-
-            sent = time.time()
-            token = 0x123456789ABCDEF & 0x7FFFFFFFFFFFFFFF
-            ping_packet = _mc_varint(0x01) + struct.pack(">q", token)
-            sock.sendall(_mc_varint(len(ping_packet)) + ping_packet)
-            plen = _mc_read_varint(sock)
-            _mc_read_exact(sock, plen)
-            latency = round((time.time() - sent) * 1000)
-
-            players = info.get("players") or {}
-            version = info.get("version") or {}
-            result.update(
-                {
-                    "success": True,
-                    "online": int(players.get("online") or 0),
-                    "max": int(players.get("max") or 0),
-                    "latency_ms": latency,
-                    "motd": _mc_text(info.get("description")).strip(),
-                    "version": str(version.get("name") or ""),
-                }
-            )
-    except Exception as exc:
-        result["message"] = str(exc) or "无法连接服务器"
+    last_error = None
+    for send_proxy in (False, True):
+        try:
+            result.update(_mc_ping_once(host, port, send_proxy))
+            result["success"] = True
+            result["message"] = ""
+            last_error = None
+            break
+        except Exception as exc:
+            last_error = exc
+    if last_error is not None:
+        result["message"] = str(last_error) or "无法连接服务器"
     with _mc_status_lock:
         _mc_status_cache["at"] = time.time()
         _mc_status_cache["data"] = result
@@ -2711,6 +2759,14 @@ def _redact_log_text(text: str) -> str:
 
 
 class SiteHandler(SimpleHTTPRequestHandler):
+
+    def handle_one_request(self):
+        # 客户端主动断开/超时（如浏览器取消请求、WinError 10053/10054）属正常现象，
+        # 不打印 traceback 噪声；其余异常仍交给基类处理。
+        try:
+            super().handle_one_request()
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, TimeoutError):
+            self.close_connection = True
 
     def end_headers(self):
         # 所有响应禁止缓存，避免更新后浏览器仍用旧页面/脚本
@@ -2820,8 +2876,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/page-image":
             self.handle_page_image(parse_qs(parsed.query))
             return
-        if parsed.path in ("/api/config", "/api/backgrounds", "/api/mc-status",
-                           "/api/player", "/api/bind-status", "/api/reset/status"):
+        # /api/config、/api/mc-status 为官网首页公开接口（原由官网独立站代理访问，现已整合到主站）
+        if parsed.path in ("/api/backgrounds", "/api/player", "/api/bind-status",
+                           "/api/reset/status"):
             if not self._is_lan_request():
                 params = parse_qs(parsed.query)
                 token = (params.get("token") or [""])[0].strip()
@@ -2938,12 +2995,23 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if parsed.path.startswith("/auth/status/"):
             self.handle_auth_status(parsed.path)
             return
-        if parsed.path in ("/", "/login", "/index.html"):
+        # 整合官网：根路径无 token 时展示官网首页；带 token 时仍进入主站登录页
+        if parsed.path == "/":
+            token_text = (parse_qs(parsed.query).get("token") or [""])[0].strip()
+            self.path = "/index.html" if token_text else "/site/index.html"
+            parsed = urlparse(self.path)
+        if parsed.path in ("/site", "/site/"):
+            self.path = "/site/index.html"
+            parsed = urlparse(self.path)
+        if parsed.path == "/site/reset":
+            self.path = "/site/reset.html"
+            parsed = urlparse(self.path)
+        if parsed.path in ("/login", "/index.html"):
             token_text = (parse_qs(parsed.query).get("token") or [""])[0].strip()
             if not token_text and not self._is_lan_request():
                 self.send_json(403, {"success": False, "message": "请从 Minecraft 服务器登录入口进入（缺少 token）"})
                 return
-        if parsed.path in ("/", "/login"):
+        if parsed.path == "/login":
             self.path = "/index.html"
             parsed = urlparse(self.path)
         if parsed.path == "/account":
@@ -4700,6 +4768,15 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 if not re.fullmatch(r"\d+", value) or not (0 <= int(value) <= 10):
                     return self.send_json(400, {"success": False, "message": "更新备份保留份数需为 0-10 的整数"})
                 value = str(int(value))
+            if key == "mc_addr":
+                if value and (len(value) > 200 or not re.fullmatch(r"[A-Za-z0-9._:\[\]-]+", value)):
+                    return self.send_json(400, {"success": False, "message": "MC 状态查询地址格式不正确"})
+            if key == "mc_port":
+                if not value:
+                    value = "25565"
+                if not re.fullmatch(r"\d+", value) or not (1 <= int(value) <= 65535):
+                    return self.send_json(400, {"success": False, "message": "MC 状态查询端口需为 1-65535 的整数"})
+                value = str(int(value))
             cleaned[key] = value
         old = get_site_config()
         if not save_site_config(cleaned):
@@ -4714,6 +4791,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 "修改项：" + "、".join(changed),
                 ip=self.client_address[0] if self.client_address else "",
             )
+        with _mc_status_lock:
+            _mc_status_cache["at"] = 0.0
+            _mc_status_cache["data"] = None
         return self.send_json(200, {"success": True, "config": public_site_config()})
 
     def handle_upload_background(self):
@@ -5078,6 +5158,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
             "bind_join_hint": config["bind_join_hint"],
             "qq_group_id": config["qq_group_id"],
             "qq_group_url": config["qq_group_url"],
+            "public_url": config.get("public_url", "") or "",
+            "mc_addr": config.get("mc_addr", "127.0.0.1") or "127.0.0.1",
+            "mc_port": config.get("mc_port", "25565") or "25565",
             "reset_enabled": config["reset_enabled"],
             "tutorial_mode": config.get("tutorial_mode", "1"),
             "section_title": config.get("section_title", ""),
@@ -5183,6 +5266,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         msg = _redact_log_text(fmt % args)
+        # 页面定时轮询探活不写访问日志，避免刷屏（/api/version 检查更新，/api/mc-status 服务器状态，/api/config?poll=1 配置同步）
+        if "/api/version" in msg or "/api/mc-status" in msg or "/api/config?poll=1" in msg:
+            return
         sys.stdout.write(f"[http] {self.address_string()} - {msg}\n")
         sys.stdout.flush()
 

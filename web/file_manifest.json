@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "version": "V1.04",
-  "generated_at": "2027-01-01T06:32:48Z",
+  "version": "V1.05",
+  "generated_at": "2027-01-02T03:29:06Z",
   "algorithm": "sha256",
   "files": {
     "bot/bot.py": {
@@ -61,7 +61,7 @@
       "optional": false
     },
     "web/autorefresh.js": {
-      "sha256": "909ccd2d0767c66c48dfb0ab4bf830b1ed4a01e2c042619c327e671f147cb16a",
+      "sha256": "d06a506120e165e66e05535aa05d4b2a2cc63b72f261b5e346be948e908b8113",
       "optional": false
     },
     "web/bind.css": {
@@ -89,7 +89,7 @@
       "optional": false
     },
     "web/page-editor.html": {
-      "sha256": "2d016aaffa007f3e37cb1bddbb547a114a77ea40f405add4439609df7ce12d44",
+      "sha256": "43114912ba656fb758254075e751e95fbf4cea66a8c086eef3ea3f816c233ff8",
       "optional": false
     },
     "web/page-editor.js": {
@@ -125,15 +125,15 @@
       "optional": false
     },
     "web/server.py": {
-      "sha256": "efc4df5d999437f7aeea1011b0c6f2c1ed22c5aaa9bed5a51aeb588dd4a2279b",
+      "sha256": "2d12be911055e953e6f43ed03c258acdb34738f3a37ceea8059bdbd9751a1568",
       "optional": false
     },
     "web/setting-config.html": {
-      "sha256": "c65d9ac36f20dc19fc3d05735951c9479402e88260ee305310ec9f2e814900d7",
+      "sha256": "c774f72a21f1c5f453f01e1d5801dea379e81523fbbd99e5907294e0db929b47",
       "optional": false
     },
     "web/setting-config.js": {
-      "sha256": "dd4aca84e560306e04691aeedbd382f7bf0fc5142322d388c78a2a6e020d6998",
+      "sha256": "29b5c9917c82e7304db5a6be94faf4c8ca6a37d4bf9666fc8433b6091b477b9f",
       "optional": false
     },
     "web/setting-login.js": {
@@ -146,6 +146,26 @@
     },
     "web/setting.html": {
       "sha256": "43e1e856f4c8cc3b0376f4cc3df3fa51b92e95b3f0ff52fefbb33f0f1e218fd6",
+      "optional": false
+    },
+    "web/site/index.html": {
+      "sha256": "4b75eecf1a4a8390898acb7bfe6a899850b2e5602a7929742b7dc157f18b0544",
+      "optional": false
+    },
+    "web/site/reset.html": {
+      "sha256": "6247d9db1696678198f30de4ee9eb1bfd84e1be11c043525e8c48538b9bb62cf",
+      "optional": false
+    },
+    "web/site/reset.js": {
+      "sha256": "221c1a73046f125de261e7917d6c39ca5f4795ae56dbc19a506eea14f57d3974",
+      "optional": false
+    },
+    "web/site/site.js": {
+      "sha256": "d5acea42e47e9added9cde9618cbec8752c2b8cbb59da9926814071e67196166",
+      "optional": false
+    },
+    "web/site/style.css": {
+      "sha256": "c2856f5153f57179f99b760f0aea5eb9b670db2a369a4a5d45b4a386f6160feb",
       "optional": false
     },
     "web/style.css": {

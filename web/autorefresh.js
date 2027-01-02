@@ -1,6 +1,6 @@
 // 更新完成后自动提示并刷新页面（所有页面通用）；玩家页附加站内公告、维护遮罩与反馈入口。
 (function () {
-  var CHECK_MS = 4000;
+  var CHECK_MS = 10000;
   var RELOAD_DELAY_MS = 3000;
   var baseline = null;
   var reloading = false;
@@ -225,7 +225,7 @@
   }
 
   function check() {
-    if (reloading) return;
+    if (reloading || document.hidden) return;
     fetch("/api/version?t=" + Date.now(), { cache: "no-store" })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
@@ -248,10 +248,27 @@
       .catch(function () { /* 网站重启时会短暂失败，继续轮询即可 */ });
   }
 
+  var pollTimer = null;
+  function startPolling() {
+    if (pollTimer === null) pollTimer = setInterval(check, CHECK_MS);
+  }
+  function stopPolling() {
+    if (pollTimer !== null) { clearInterval(pollTimer); pollTimer = null; }
+  }
+
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { check(); });
+    document.addEventListener("DOMContentLoaded", function () { check(); startPolling(); });
   } else {
     check();
+    startPolling();
   }
-  setInterval(check, CHECK_MS);
+  // 页面切到后台时暂停轮询，回到前台立即检查并恢复，减少无谓请求与日志刷屏
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      stopPolling();
+    } else {
+      check();
+      startPolling();
+    }
+  });
 })();
