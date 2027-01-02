@@ -1,10 +1,9 @@
 // 更新完成后自动提示并刷新页面（所有页面通用）；玩家页附加站内公告、维护遮罩与反馈入口。
 (function () {
-  var CHECK_MS = 4000;
+  var CHECK_MS = 10000;
   var RELOAD_DELAY_MS = 3000;
   var baseline = null;
   var reloading = false;
-  var FEEDBACK_BASE = "https://github.com/wh2333-k/mc-server-ops-tool/issues/new?template=bug_report.yml&version=";
 
   function signature(d) {
     return String(d.version || "") + "|" + String(d.build || "") + "|" + String(d.started_at || "");
@@ -165,31 +164,68 @@
     }
   }
 
-  function showFooter(version) {
+  function showFooter(version, feedbackUrl, integrity) {
     if (isAdminPage() || !version) {
-      hideEl("__feedback_link");
+      hideEl("__footer_links");
       return;
     }
-    var el = document.getElementById("__feedback_link");
-    if (!el) {
-      el = document.createElement("a");
-      el.id = "__feedback_link";
-      el.target = "_blank";
-      el.rel = "noopener";
-      el.style.cssText =
+    var wrap = document.getElementById("__footer_links");
+    if (!wrap) {
+      wrap = document.createElement("div");
+      wrap.id = "__footer_links";
+      wrap.style.cssText =
         "position:fixed;right:14px;bottom:8px;z-index:2147483640;" +
+        "display:flex;align-items:center;gap:8px;" +
+        "font-family:system-ui,-apple-system,'Microsoft YaHei',sans-serif;";
+      var link = document.createElement("a");
+      link.id = "__feedback_link";
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.style.cssText =
         "padding:4px 10px;border-radius:8px;background:rgba(17,24,39,.65);" +
         "color:#fff;font-size:12px;line-height:1.5;text-decoration:none;" +
-        "font-family:system-ui,-apple-system,'Microsoft YaHei',sans-serif;" +
         "box-shadow:0 2px 8px rgba(0,0,0,.2);";
-      document.body.appendChild(el);
+      wrap.appendChild(link);
+      var badge = document.createElement("span");
+      badge.id = "__modified_badge";
+      badge.textContent = "改动版";
+      badge.style.cssText =
+        "padding:4px 10px;border-radius:8px;background:#b45309;" +
+        "color:#fff;font-size:12px;line-height:1.5;" +
+        "box-shadow:0 2px 8px rgba(0,0,0,.2);";
+      wrap.appendChild(badge);
+      document.body.appendChild(wrap);
     }
-    el.textContent = "v" + String(version) + " · 问题反馈";
-    el.href = FEEDBACK_BASE + encodeURIComponent(String(version));
+    var link = document.getElementById("__feedback_link");
+    var badge = document.getElementById("__modified_badge");
+    var url = String(feedbackUrl || "").trim();
+    var ver = String(version);
+    var verLabel = /^v/i.test(ver) ? ver : "v" + ver;
+    if (url) {
+      link.textContent = verLabel + " · 问题反馈";
+      link.href = url;
+      link.style.pointerEvents = "auto";
+    } else {
+      link.textContent = verLabel;
+      link.removeAttribute("href");
+      link.style.pointerEvents = "none";
+    }
+    var status = integrity && integrity.status ? integrity.status : "";
+    var modified = status === "modified" || status === "disabled";
+    if (badge) {
+      if (modified) {
+        badge.style.display = "";
+        badge.title = status === "disabled"
+          ? "已关闭文件校验，当前按改动版处理"
+          : "程序文件与官方发布清单不一致，当前为改动版";
+      } else {
+        badge.style.display = "none";
+      }
+    }
   }
 
   function check() {
-    if (reloading) return;
+    if (reloading || document.hidden) return;
     fetch("/api/version?t=" + Date.now(), { cache: "no-store" })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
@@ -197,7 +233,7 @@
         showUpdateBanner(d.update);
         showSiteAnnounce(d.site && d.site.site_announce);
         showMaintenance(d.site);
-        showFooter(d.version);
+        showFooter(d.version, d.feedback_url, d.integrity);
         var sig = signature(d);
         if (baseline === null) {
           baseline = sig;
@@ -212,10 +248,27 @@
       .catch(function () { /* 网站重启时会短暂失败，继续轮询即可 */ });
   }
 
+  var pollTimer = null;
+  function startPolling() {
+    if (pollTimer === null) pollTimer = setInterval(check, CHECK_MS);
+  }
+  function stopPolling() {
+    if (pollTimer !== null) { clearInterval(pollTimer); pollTimer = null; }
+  }
+
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { check(); });
+    document.addEventListener("DOMContentLoaded", function () { check(); startPolling(); });
   } else {
     check();
+    startPolling();
   }
-  setInterval(check, CHECK_MS);
+  // 页面切到后台时暂停轮询，回到前台立即检查并恢复，减少无谓请求与日志刷屏
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      stopPolling();
+    } else {
+      check();
+      startPolling();
+    }
+  });
 })();

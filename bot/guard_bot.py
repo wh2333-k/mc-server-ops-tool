@@ -8,6 +8,7 @@
 用法：python guard_bot.py
 """
 import os
+import re
 import shutil
 import sys
 import time
@@ -25,7 +26,7 @@ READY_TIMEOUT = 45
 BACKOFF_MAX = 30
 TAG = "[守护]"
 
-_ready = threading.Event()   # 出现 READY/connected 时置位
+_READY_RE = re.compile(r"\bBot \S+ connected\b|已连接 QQ（READY）")
 _buf_lock = threading.Lock()
 
 
@@ -80,31 +81,46 @@ def _migrate_legacy_data() -> None:
         move(base / "launcher.json", DATA_DIR / "launcher.json")
 
 
-def _reader(proc):
-    """后台线程：读 bot stdout，遇到 READY/connected 置位。"""
+def _reader(proc, ready):
+    """后台线程：读 bot stdout，遇到 QQ Bot 连接成功日志时置位该进程的 ready。"""
     try:
         for raw in proc.stdout:
             text = raw.decode("utf-8", errors="replace").rstrip()
             if text:
                 with _buf_lock:
                     print(text, flush=True)
-                if "READY" in text or "connected" in text:
-                    _ready.set()
+                if _READY_RE.search(text):
+                    ready.set()
     except Exception:
         pass
 
 
-def start_bot():
+def start_bot(ready):
     log("正在启动 bot.py ...")
-    _ready.clear()
     env = os.environ.copy()
     env["SITE_DATA_DIR"] = str(DATA_DIR)
     proc = subprocess.Popen(
         BOT_CMD, cwd=BOT_DIR, env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     )
-    threading.Thread(target=_reader, args=(proc,), daemon=True).start()
+    threading.Thread(target=_reader, args=(proc, ready), daemon=True).start()
     return proc
+
+
+def _stop_proc(proc):
+    """结束 bot 进程并回收输出管道。"""
+    try:
+        proc.kill()
+    except Exception:
+        pass
+    try:
+        proc.wait(timeout=5)
+    except Exception:
+        pass
+    try:
+        proc.stdout.close()
+    except Exception:
+        pass
 
 
 def main():
@@ -113,13 +129,14 @@ def main():
     consecutive_fails = 0
 
     while True:
-        proc = start_bot()
+        ready = threading.Event()
+        proc = start_bot(ready)
         start_time = time.time()
         connected = False
 
         # 等待 READY（直到超时）
         while time.time() - start_time < READY_TIMEOUT:
-            if _ready.is_set():
+            if ready.is_set():
                 connected = True
                 break
             if proc.poll() is not None:
@@ -135,16 +152,17 @@ def main():
                 if proc.poll() is not None:
                     log(f"bot.py 退出，code={proc.returncode}，即将重启")
                     break
-            time.sleep(2)
+            consecutive_fails += 1
+            backoff = min(BACKOFF_MAX, 2 ** consecutive_fails)
+            log(f"bot.py 异常退出（累计 {consecutive_fails} 次），{backoff} 秒后重启")
+            _stop_proc(proc)
+            time.sleep(backoff)
             continue
 
         consecutive_fails += 1
         backoff = min(BACKOFF_MAX, 2 ** consecutive_fails)
         log(f"未成功连接 QQ（累计失败 {consecutive_fails} 次），{backoff} 秒后重启")
-        try:
-            proc.kill()
-        except Exception:
-            pass
+        _stop_proc(proc)
         time.sleep(backoff)
 
 

@@ -5,6 +5,7 @@ __pycache__/
 venv/
 
 # 运行数据（不要提交）
+/data/
 bot/data/
 *.db
 *.db-wal
@@ -25,3 +26,10 @@ build/
 Thumbs.db
 .idea/
 .vscode/
+web/certs/
+launcher.json
+
+# 官网独立站运行数据（不要提交）
+/root/launcher.json
+/root/page_config.json
+/root/page_images/

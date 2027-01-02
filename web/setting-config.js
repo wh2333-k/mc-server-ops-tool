@@ -40,7 +40,7 @@ function applyTheme(hex) {
 
 // 配置页：需要先登录（adminToken），未登录自动跳回入口页
 (() => {
-  const adminToken = sessionStorage.getItem('adminToken') || '';
+  let adminToken = sessionStorage.getItem('adminToken') || '';
   if (!adminToken) {
     window.location.replace('/setting');
     return;
@@ -78,7 +78,11 @@ function applyTheme(hex) {
     site_announce: document.getElementById('siteAnnounce'),
     auto_update_time: document.getElementById('autoUpdateTime'),
     update_backup_keep: document.getElementById('updateBackupKeep'),
+    file_check_enabled: document.getElementById('fileCheckEnabled'),
+    feedback_url: document.getElementById('feedbackUrl'),
     public_url: document.getElementById('publicUrl'),
+    mc_addr: document.getElementById('mcAddr'),
+    mc_port: document.getElementById('mcPort'),
     theme_color: document.getElementById('themeColor'),
   };
   const saveBtn = document.getElementById('saveBtn');
@@ -210,7 +214,7 @@ function applyTheme(hex) {
     document.querySelectorAll('.tab-panel').forEach(function (panel) {
       panel.hidden = panel.id !== 'tab-' + name;
     });
-    const titles = { basic: '基础设置', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批', idchange: '改名审批', logins: '登录记录', stats: '数据统计', audit: '操作审计' };
+    const titles = { basic: '基础设置', pageeditor: '页面外观', admin: '管理员账户', bot: '机器人设置', plugin: '插件设置', reset: '找回密码审批', idchange: '改名审批', logins: '登录记录', stats: '数据统计', audit: '操作审计' };
     if (pageTitle) {
       pageTitle.textContent = titles[name] || '网站设置';
     }
@@ -376,10 +380,18 @@ function applyTheme(hex) {
       fields.update_backup_keep.value = (cfg.update_backup_keep !== undefined && cfg.update_backup_keep !== '')
         ? cfg.update_backup_keep : '3';
     }
+    if (fields.file_check_enabled) {
+      fields.file_check_enabled.checked = cfg.file_check_enabled !== '0';
+    }
+    if (fields.feedback_url) {
+      fields.feedback_url.value = cfg.feedback_url || '';
+    }
     if (navIdChange) {
       navIdChange.hidden = cfg.id_change_approval !== '1';
     }
     fields.public_url.value = cfg.public_url || '';
+    if (fields.mc_addr) fields.mc_addr.value = cfg.mc_addr || '127.0.0.1';
+    if (fields.mc_port) fields.mc_port.value = (cfg.mc_port !== undefined && cfg.mc_port !== '') ? cfg.mc_port : '25565';
     fields.theme_color.value = cfg.theme_color || '#12b886';
     applyTheme(cfg.theme_color || '#12b886');
     botAppid.value = cfg.bot_appid || '';
@@ -436,6 +448,15 @@ function applyTheme(hex) {
       showToast('更新备份保留份数需为 0-10 的整数');
       return;
     }
+    const feedbackUrl = (fields.feedback_url ? fields.feedback_url.value.trim() : '');
+    if (feedbackUrl && !/^(?:https?:\/\/[^\s<>"']+|\/[^\s<>"']*)$/i.test(feedbackUrl)) {
+      showToast('反馈网站需以 http://、https:// 或 / 开头（留空表示不显示）');
+      return;
+    }
+    const mcAddr = (fields.mc_addr ? fields.mc_addr.value.trim() : '');
+    const mcPort = (fields.mc_port ? fields.mc_port.value.trim() : '');
+    if (mcAddr && (mcAddr.length > 200 || !/^[A-Za-z0-9._:\[\]-]+$/.test(mcAddr))) { showToast('MC 状态查询地址格式不正确'); return; }
+    if (mcPort && (!/^\d+$/.test(mcPort) || Number(mcPort) < 1 || Number(mcPort) > 65535)) { showToast('MC 状态查询端口需为 1-65535 的整数'); return; }
     const config = {
       login_title: fields.login_title.value.trim(),
       login_btn: fields.login_btn.value.trim(),
@@ -454,7 +475,11 @@ function applyTheme(hex) {
       site_announce: fields.site_announce ? fields.site_announce.value.trim() : '',
       auto_update_time: autoUpdateTime,
       update_backup_keep: String(Number(updateKeep)),
+      file_check_enabled: (fields.file_check_enabled && fields.file_check_enabled.checked) ? '1' : '0',
+      feedback_url: feedbackUrl,
       public_url: fields.public_url.value.trim(),
+      mc_addr: mcAddr,
+      mc_port: mcPort,
       theme_color: fields.theme_color.value,
     };
     saveBtn.disabled = true;
@@ -476,6 +501,7 @@ function applyTheme(hex) {
     fillConfig(data.config);
     lastConfigData = data.config || {};
     runSetupCheck();
+    checkLockStatus();
     showToast('设置已保存');
   }
 
@@ -558,6 +584,37 @@ function applyTheme(hex) {
       const res = await api('/api/setting/status');
       if (!res.ok || !res.data) {
         return;
+      }
+      const integrity = res.data.integrity || null;
+      const versionWarn = document.getElementById('versionWarn');
+      const statusEl = document.getElementById('fileCheckStatus');
+      let modified = false;
+      let statusText = '加载中…';
+      if (integrity) {
+        if (integrity.status === 'official') {
+          if (integrity.device_authorized) {
+            statusText = '✓ 已授权本机（免文件校验，按原版处理）';
+          } else {
+            statusText = '✓ 原版（校验通过，已检查 ' + (integrity.checked || 0) + ' 个文件）';
+          }
+        } else if (integrity.status === 'disabled') {
+          statusText = '文件校验已关闭（按改动版处理，玩家页不显示官方反馈入口）';
+        } else if (integrity.manifest === false) {
+          modified = true;
+          statusText = '⚠ 未找到可验证的官方清单（清单缺失或签名校验失败，按改动版处理）';
+        } else {
+          modified = true;
+          statusText = '⚠ 改动版（' + ((integrity.mismatch || []).length) + ' 个文件与发布清单不一致）';
+        }
+      }
+      if (statusEl) statusEl.textContent = statusText;
+      if (versionWarn) {
+        if (modified) {
+          versionWarn.hidden = false;
+          versionWarn.textContent = '⚠ 当前为改动版：程序文件与官方发布清单不一致。遇到问题请联系修改者或自行排查，作者反馈渠道不适用于改动版。';
+        } else {
+          versionWarn.hidden = true;
+        }
       }
       const apiLocked = !!res.data.api_key_locked;
       const parts = [];
@@ -1115,6 +1172,7 @@ function applyTheme(hex) {
       return;
     }
     if (data.token) {
+      adminToken = data.token;
       sessionStorage.setItem('adminToken', data.token);
     }
     currentPassword.value = '';
@@ -1558,7 +1616,7 @@ function applyTheme(hex) {
       bgFileName.textContent = f ? f.name : '未选择文件';
     });
   }
-  pluginLoadBtn.addEventListener('click', loadPluginDir);
+  pluginLoadBtn.addEventListener('click', function () { loadPluginDir(); });
   pluginFile.addEventListener('change', function () { loadPluginFile(pluginFile.value); });
   pluginSaveBtn.addEventListener('click', savePluginFile);
   saveBtn.addEventListener('click', doSave);
